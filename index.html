@@ -20,21 +20,22 @@
     ></script>
     <script type="module" src="app.js"></script>
   </head>
-  <body>
+  <body class="welcome">
     <header>
       <h1><img src="lens.svg" width="36" height="36" alt="" />Open Lens</h1>
-      <span id="mode">Demo mode</span>
+      <span id="mode" hidden></span>
       <button id="help" aria-label="How it works"><i data-icon="help"></i><span>How it works</span></button>
     </header>
     <main>
       <aside>
         <section id="search">
           <div class="line">
-            <h2>Property search</h2>
+            <h2 id="searchTitle">Map properties for sale</h2>
             <button class="mobile" id="closeSearch" aria-label="Close search">
               <i data-icon="close"></i>
             </button>
           </div>
+          <p class="intro">Choose a city and a property portal to compare listings on a map. You’ll review the cost before spending any Apify credits.</p>
           <div class="line">
             <label for="token">Apify API token</label
             ><a class="muted" href="https://github.com/kirkins/open-lens#verify-what-youre-running"
@@ -51,17 +52,36 @@
               autocapitalize="off"
             /><button hidden id="clear" aria-label="Clear token"><i data-icon="close"></i></button>
           </div>
-          <p id="tokenNote">Open Lens keeps your token in this tab only. Reload to clear it.</p>
-          <p class="signup">
-            No account?
-            <a
-              href="https://apify.com/sign-up?fpr=automatic"
-              rel="sponsored noopener noreferrer"
-              target="_blank"
-              >Sign up free <i data-icon="external"></i
-            ></a>
-            — monthly free credit included
-          </p>
+          <p id="tokenNote">Sent only to Apify. Kept in memory until you clear it or reload.</p>
+          <div class="signup">
+            <button id="setup" aria-expanded="false" aria-controls="steps">
+              Sign up or get an Apify token <i data-icon="down"></i>
+            </button>
+            <ol id="steps" hidden>
+              <li>
+                Need an account?
+                <a href="https://apify.com/sign-up?fpr=automatic&amp;fp_sid=open-lens" target="_blank"
+                  rel="sponsored noopener noreferrer">Sign up for Apify <i data-icon="external"></i></a> in a new tab.
+                <p>Affiliate link. We may earn a commission.</p>
+              </li>
+              <li>
+                In <a href="https://console.apify.com/settings/integrations" target="_blank"
+                  rel="noopener noreferrer">Apify Console <i data-icon="external"></i></a>, go to
+                <strong>Settings &gt; API &amp; Integrations</strong> and select <strong>Create a new token</strong>.
+              </li>
+              <li>
+                Turn on <a href="https://docs.apify.com/account/api-tokens/limited-permissions" target="_blank"
+                  rel="noopener noreferrer">Limit token permissions <i data-icon="external"></i></a>.
+                Grant <strong>Run</strong> only for <span id="setupActor"></span>.
+                Under Running Actors, choose <strong>Restricted access</strong>.
+                Enable access to default run storages to read results. This also grants write access.
+              </li>
+              <li>
+                Select <strong>Create</strong>, copy the token and return to this tab to paste it.
+                <button class="text" id="backToToken">Back to token field</button>
+              </li>
+            </ol>
+          </div>
           <div class="selectors">
             <div>
               <label for="city">City</label>
@@ -80,9 +100,9 @@
               </div>
             </div>
           </div>
-          <button class="primary" id="run"><i data-icon="search"></i><span>Run search</span></button>
+          <button class="primary" id="run"><i data-icon="search"></i><span>Review search cost</span></button>
           <p id="status" role="status"></p>
-          <button class="text" id="demo" hidden>Return to demo</button>
+          <button class="text" id="demo">Try demo · Buenos Aires</button>
         </section>
         <section id="results">
           <div class="line">
@@ -155,6 +175,11 @@
         </div>
         <div id="legend"></div>
       </section>
+      <footer class="mapCredit">
+        <a href="https://openfreemap.org/">OpenFreeMap</a> ·
+        <a href="https://openmaptiles.org/">© OpenMapTiles</a> ·
+        <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+      </footer>
     </main>
     <dialog id="unmapped">
       <button aria-label="Close" class="dismiss"><i data-icon="close"></i></button>
@@ -164,8 +189,8 @@
       <button aria-label="Close" class="dismiss"><i data-icon="close"></i></button>
       <h2>How it works</h2>
       <p>
-        Explore fictional Buenos Aires apartments for free. Select a price marker or a row for details.
-        Zoom in to separate nearby listings. Dots mark crowded points.
+        The free demo shows Buenos Aires asking prices from LATAM Lens on 2 Dec 2026. Pins are approximate and availability may have changed. Select a price marker or a row for details.
+        Drag or scroll to move the map. Pinch or use + and − to zoom. Use Fit listings to bring all pins back into view. Dots mark nearby listings that overlap.
       </p>
       <p>
         For fresh listings, enter an Apify token, choose a city and portal, then review the cost. One
@@ -204,6 +229,7 @@
       <p id="coverage"></p>
       <a id="store" target="_blank" rel="noopener noreferrer">Check current Store pricing ↗</a>
       <p>Even an empty run can cost credit. Closing this tab won’t stop a run.</p>
+      <p>The cap covers the run. Apify charges separately for reading the results.</p>
       <div class="line">
         <button class="dismiss">Cancel</button><button class="primary" id="start">Start paid run</button>
       </div>

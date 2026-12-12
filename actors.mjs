@@ -41,7 +41,7 @@ export const cities = [
           propertyType: 'departamentos',
           includeCoordinates: true,
         },
-        0.01,
+        4 * 0.0025, // Public run settings use 4096 MB. The build README assumes 1024 MB.
         0.0009,
       ),
       navent('ZonaProp', 'zonaprop-ar', 'zonaprop.com.ar', 'capital-federal', 0.005, 0.0008),
@@ -139,10 +139,14 @@ export function validCap(value) {
   return typeof value === 'string' && /^0?\.\d{1,5}$/.test(value) && +value > 0 && +value <= CAP;
 }
 
-export async function search(portal, token, cap, progress) {
+export async function search(portal, token, cap, progress, signal) {
   if (!validCap(cap)) throw new SearchError('Invalid run charge limit.');
+  // A cached page can resume between polls after its token field has been cleared.
+  signal?.addEventListener('abort', () => { token = ''; }, { once: true });
   // Never reuse a response URL, forward credentials, or echo API error bodies.
   async function request(path, input) {
+    signal?.throwIfAborted();
+    const timeout = AbortSignal.timeout(30000);
     const headers = { Authorization: 'Bearer ' + token };
     if (input) headers['Content-Type'] = 'application/json';
     const response = await fetch('https://api.apify.com/v2/' + path, {
@@ -153,8 +157,9 @@ export async function search(portal, token, cap, progress) {
       credentials: 'omit',
       redirect: 'error',
       referrerPolicy: 'no-referrer',
-      signal: AbortSignal.timeout(30000),
+      signal: signal && AbortSignal.any ? AbortSignal.any([signal, timeout]) : timeout,
     });
+    signal?.throwIfAborted();
     if (!response.ok) {
       const messages = {
         400: 'Apify rejected the search. Check the Actor input and charge limit.',
@@ -188,14 +193,20 @@ export async function search(portal, token, cap, progress) {
     run = (await request('actor-runs/' + runId)).data;
   }
   if (run.status !== 'SUCCEEDED') {
+    progress('Checking run…', runId);
     const failures = { FAILED: 'Actor failed.', ABORTED: 'Run aborted.', 'TIMED-OUT': 'Actor timed out.' };
     throw new SearchError(Object.hasOwn(failures, run.status) ? failures[run.status] : 'Unexpected run status.');
   }
   progress('Loading listings…', runId);
-  const items = await request(
-    'datasets/' + id(run.defaultDatasetId) + '/items?clean=true&format=json&limit=' + LIMIT,
-  );
-  if (!Array.isArray(items) || items.some(item => !item || typeof item !== 'object' || Array.isArray(item)))
-    throw new SearchError('Missing dataset.');
-  return items;
+  try {
+    const items = await request(
+      'datasets/' + id(run.defaultDatasetId) + '/items?clean=true&format=json&limit=' + LIMIT,
+    );
+    if (!Array.isArray(items) || items.some(item => !item || typeof item !== 'object' || Array.isArray(item)))
+      throw new SearchError('Missing dataset.');
+    return items;
+  } catch (error) {
+    const reason = error instanceof SearchError ? error.message : 'Could not read the dataset.';
+    throw new SearchError('Run completed. ' + reason + ' A new run may cost extra.');
+  }
 }

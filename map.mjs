@@ -2,8 +2,8 @@ if (!window.L) await import('./vendor/leaflet.js');
 
 const credit = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>';
 const bounds = L.latLngBounds([
-  [-34.70549341, -58.53515625],
-  [-34.52466147, -58.271484375],
+  [-34.88593094, -58.88671875],
+  [-34.30714386, -58.0078125],
 ]);
 const demoLayer = L.imageOverlay('buenos-aires.webp', bounds, {
   attribution:
@@ -24,7 +24,7 @@ const map = L.map('map', {
 });
 map.attributionControl.setPrefix(false);
 const pins = L.layerGroup().addTo(map);
-const popup = L.popup({ autoPanPaddingTopLeft: [20, 85], autoPanPaddingBottomRight: [35, 75] });
+const popup = L.popup({ autoPanPaddingTopLeft: [20, 85], autoPanPaddingBottomRight: [64, 100] });
 let items = [],
   center,
   selected,
@@ -33,12 +33,19 @@ let markers = new Map();
 
 function fit() {
   map.closePopup();
+  if (demo) {
+    // Keep the whole viewport on the local map, even after rotating the device.
+    map.setMinZoom(3);
+    map.setMinZoom(map.getBoundsZoom(bounds, true));
+  }
   const points = items.map(i => i.point);
   if (!points.length) return map.setView(center, 13);
   const mobile = map.getSize().x < 600;
+  const toolbar = document.querySelector('.toolbar');
+  const top = toolbar.offsetTop + toolbar.offsetHeight + 32;
   map.fitBounds(points, {
-    paddingTopLeft: [mobile ? 35 : 85, mobile ? 76 : 105],
-    paddingBottomRight: [mobile ? 51 : 125, mobile ? 86 : 100],
+    paddingTopLeft: [mobile ? 42 : 85, top],
+    paddingBottomRight: [mobile ? 64 : 125, 104],
     maxZoom: 15,
     animate: false,
   });
@@ -79,6 +86,7 @@ export function showMap(data, city, isDemo, reset) {
   items = data
     .filter(i => i.row.latitude !== null)
     .map(i => ({ ...i, point: [i.row.latitude, i.row.longitude] }));
+  if (!center) map.invalidateSize({ pan: false });
   center = city.center;
   map.closePopup();
   const switching = demo !== isDemo;
@@ -86,7 +94,7 @@ export function showMap(data, city, isDemo, reset) {
     demo = isDemo;
     map.removeLayer(demo ? liveLayer : demoLayer);
     map.setMaxBounds(demo ? bounds : null);
-    map.setMinZoom(demo ? 11.8 : 3);
+    if (!demo) map.setMinZoom(3);
     map.setMaxZoom(demo ? 16 : 18);
   }
   if (reset) fit();
@@ -107,6 +115,15 @@ export function showProperty(row, content) {
   marker.getElement().classList.add('selected');
   popup.setLatLng(marker.getLatLng()).setContent(content).openOn(map);
 }
+
+// Two-finger scroll moves the map. Keep Leaflet's native pinch and modified-wheel zoom.
+map.getContainer().addEventListener('wheel', event => {
+  if (event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? map.getSize().y : 1;
+  map.panBy([event.deltaX * unit, event.deltaY * unit], { animate: false });
+}, { capture: true, passive: false });
 
 map.on('popupclose', () => {
   markers.get(selected)?.getElement().classList.remove('selected');

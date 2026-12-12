@@ -9,8 +9,14 @@ const portal = city.portals[0];
 const parse = row => normalize(row, portal, city.center, 0.1);
 const rows = JSON.parse(readFileSync(new URL('../demo.json', import.meta.url))).map(parse);
 
-test('demo keeps all rows, excluding one missing point and one outlier from the map', () => {
+test('dated sample omits ad links and maps only approximate locations', () => {
   assert.equal(rows.length, 40);
+  for (const row of rows) {
+    for (const n of [row.latitude, row.longitude]) {
+      if (n !== null) assert.equal(n, Number(n.toFixed(2)));
+    }
+  }
+  assert.equal(parse({ latitude: -37, longitude: -58.42 }).latitude, null);
   assert.equal(rows.filter(row => row.latitude !== null).length, 38);
   assert.equal(rows.filter(row => row.url).length, 0);
   assert.equal(parse({ latitude: '', longitude: null }).latitude, null);
@@ -48,7 +54,7 @@ test('budget, currency, area and bedroom constraints are inclusive and exclude u
 test('CSV escapes formula prefixes, quotes and commas, retaining negative numeric coordinates', () => {
   const data = csv([{ ...rows[0], address: ' =1,"two"' }]);
   assert.ok(data.includes('"' + "' =1," + '""two"""'));
-  assert.ok(data.includes('"-34.5782"'));
+  assert.ok(data.includes('"-34.56"'));
   assert.ok(!data.includes('undefined'));
 });
 

@@ -110,7 +110,9 @@ function render(reset = false) {
   );
   $('count').textContent = visible.length + (visible.length === 1 ? ' listing' : ' listings');
   const mapped = visible.filter(r => r.latitude !== null).length;
-  $('source').textContent = [city.name, demo ? 'Synthetic data' : portal.name, mapped + ' mapped'].join(' · ');
+  $('source').textContent = demo
+    ? city.name + ' · 2 Dec 2026 · ' + mapped + ' approximate pins'
+    : [city.name, portal.name, mapped + ' mapped'].join(' · ');
   $('noPoints').hidden = mapped > 0;
   $('noPoints').textContent = visible.length
     ? 'No map points available. Browse the list or export CSV.'
@@ -148,11 +150,16 @@ function load(data, fromDemo) {
   demo = fromDemo;
   city = cities[$('city').value];
   portal = city.portals[$('portal').value];
-  // The synthetic demo includes a deliberate outlier outside the basemap.
+  // Keep the snapshot inside the local Buenos Aires map.
   rows = data.map(row => normalize(row, portal, city.center, demo ? 0.1 : undefined));
   const currencies = [...new Set(rows.map(r => r.currency))];
   $('currency').replaceChildren(...currencies.map(code => new Option(code, code)));
   $('currency').disabled = currencies.length < 2;
+  setSetupOpen(false);
+  document.body.classList.remove('welcome');
+  $('searchTitle').textContent = 'Property search';
+  $('mode').hidden = false;
+  $('demo').textContent = 'Return to demo';
   $('mode').textContent = demo ? 'Demo mode' : 'Live results';
   $('mode').classList.toggle('live', !demo);
   $('demo').hidden = demo;
@@ -194,7 +201,7 @@ filters.forEach(
 $('download').onclick = () => {
   const link = element('a');
   link.href = URL.createObjectURL(new Blob(['\uFEFF', csv(visible)], { type: 'text/csv;charset=utf-8' }));
-  link.download = 'open-lens-' + (demo ? 'demo' : portal.slug) + '-' + $('currency').value + '.csv';
+  link.download = 'open-lens-' + (demo ? 'demo-2026-12-02' : portal.slug) + '-' + $('currency').value + '.csv';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 };
@@ -203,13 +210,23 @@ $('city').replaceChildren(...cities.map((city, i) => new Option(city.name, i)));
 function updatePortals() {
   const portals = cities[$('city').value].portals;
   $('portal').replaceChildren(...portals.map((p, i) => new Option(p.name, i)));
-  $('portal').title = portals[0].name;
-  $('status').textContent = '';
+  updatePortal();
 }
-$('city').onchange = updatePortals;
-$('portal').onchange = () => {
+function updatePortal() {
   $('status').textContent = '';
   $('portal').title = selectedPortal().name;
+  $('setupActor').textContent = 'automatic/' + selectedPortal().slug;
+}
+$('city').onchange = updatePortals;
+$('portal').onchange = updatePortal;
+function setSetupOpen(open) {
+  $('steps').hidden = !open;
+  $('setup').setAttribute('aria-expanded', String(open));
+}
+$('setup').onclick = () => setSetupOpen($('steps').hidden);
+$('backToToken').onclick = () => {
+  setSetupOpen(false);
+  $('token').focus();
 };
 $('help').onclick = () => $('about').showModal();
 $('unmapped').onclose = () => document.querySelector('.record.selected')?.classList.remove('selected');
@@ -218,7 +235,10 @@ $('closeSearch').onclick = () => $('search').classList.remove('open');
 document
   .querySelectorAll('.dismiss')
   .forEach(button => (button.onclick = () => button.closest('dialog').close()));
+let activeSearch;
 function forgetToken() {
+  activeSearch?.abort();
+  $('confirm').close();
   $('token').value = '';
   $('clear').hidden = true;
   $('status').textContent = '';
@@ -230,22 +250,30 @@ $('token').oninput = () => {
 $('clear').onclick = forgetToken;
 window.addEventListener('pagehide', forgetToken);
 window.addEventListener('pageshow', event => {
-  if (event.persisted) forgetToken();
+  if (event.persisted && $('token').value) forgetToken();
 });
 
-const fixture = await (await fetch('./demo.json')).json();
-function resetDemo() {
+$('demo').onclick = async () => {
+  $('demo').disabled = $('run').disabled = true;
+  let fixture;
+  try {
+    const response = await fetch('./demo.json');
+    if (!response.ok) throw new Error();
+    fixture = await response.json();
+  } catch {
+    $('status').textContent = 'Could not load sample listings. Please try again.';
+    return;
+  } finally {
+    $('demo').disabled = $('run').disabled = false;
+  }
+  forgetToken();
   $('city').value = '0';
   updatePortals();
   $('status').textContent = '';
   $('search').classList.remove('open');
   load(fixture, true);
-}
-$('demo').onclick = () => {
-  forgetToken();
-  resetDemo();
 };
-resetDemo();
+updatePortals();
 
 function selectedPortal() {
   return cities[$('city').value].portals[$('portal').value];
@@ -290,10 +318,12 @@ $('run').onclick = () => {
 
 $('start').onclick = async () => {
   const cap = $('cap').value;
-  if (!$('confirm').open || !validCap(cap)) return;
+  if (!$('confirm').open || !validCap(cap) || !$('token').value.trim()) return;
   $('confirm').close();
   const controls = ['run', 'city', 'portal', 'token', 'clear', 'demo', 'cap', 'start'];
   controls.forEach(k => ($(k).disabled = true));
+  activeSearch = new AbortController();
+  const { signal } = activeSearch;
   let link;
   try {
     const items = await search(selectedPortal(), $('token').value.trim(), cap, (message, runId) => {
@@ -307,7 +337,8 @@ $('start').onclick = async () => {
         });
         $('status').append(' ', link);
       }
-    });
+    }, signal);
+    signal.throwIfAborted();
     load(items, false);
     $('status').textContent =
       items.length +
@@ -317,11 +348,14 @@ $('start').onclick = async () => {
     $('search').classList.remove('open');
   } catch (error) {
     // Never display request details, network exception messages or response content.
+    const message = signal.aborted ? 'Stopped checking for results. The run may still be active.'
+      : error instanceof SearchError ? error.message : 'Could not load results.';
     $('status').textContent =
-      (error instanceof SearchError ? error.message : 'Could not load results.') +
-      ' Check Apify Console before retrying. Previous results kept.';
+      message + ' Check Apify Console before retrying.' +
+      (rows.length ? ' Previous results kept.' : '');
     if (link) $('status').append(' ', link);
   } finally {
+    activeSearch = null;
     controls.forEach(k => ($(k).disabled = false));
   }
 };

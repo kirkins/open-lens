@@ -54,6 +54,8 @@ class Explorer(unittest.TestCase):
         self.errors = []
         self.calls = []
         self.reject = False
+        self.redirect_start = False
+        self.deny_results = False
         self.tiles = []
         self.cdn_body = None
         self.local_scripts = []
@@ -108,19 +110,95 @@ class Explorer(unittest.TestCase):
         if self.reject:
             return route.fulfill(status=401, json={"error": "private text"})
         if request.method == "POST":
+            if self.redirect_start:
+                return route.fulfill(status=307, headers={"Location": self.origin + "index.html"})
+            if self.deny_results:
+                return route.fulfill(json={"data": {"id": "run1", "status": "SUCCEEDED", "defaultDatasetId": "items1"}})
             return route.fulfill(json={"data": {"id": "run1", "status": "RUNNING"}})
         if request.url.endswith("/actor-runs/run1"):
             return route.fulfill(json={"data": {"id": "run1", "status": "SUCCEEDED", "defaultDatasetId": "items1"}})
+        if self.deny_results:
+            return route.fulfill(status=403, json={"error": "private text"})
         return route.fulfill(json=[
             {"price": 75000, "currency": "EUR", "areaM2": 57, "address": "<b>Madrid</b>",
              "latitude": 40.41, "longitude": -3.69, "url": "https://www.fotocasa.es/sample"},
             {"price": 91000, "currency": "USD", "address": "No coordinates"},
         ])
 
-    def open(self, width=1440, height=900):
+    def welcome(self, width=1440, height=900):
         page = self.page
         page.set_viewport_size({"width": width, "height": height})
         page.goto(self.origin)
+        expect(page.locator("#portal option").first).to_be_attached()
+        expect(page.locator("#token")).to_be_visible()
+        expect(page.locator("#token")).to_have_value("")
+        expect(page.locator("#mode")).to_be_hidden()
+        expect(page.locator("#results")).to_be_hidden()
+        expect(page.locator(".record, .pin")).to_have_count(0)
+        self.assertFalse(page.evaluate("performance.getEntriesByType('resource').some(e => e.name.endsWith('/demo.json'))"))
+        self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.tiles, [])
+        return page
+
+    def test_welcome_without_token(self):
+        for width, height in [(1440, 900), (390, 844), (320, 568)]:
+            page = self.welcome(width, height)
+            page.locator("#run").click()
+            expect(page.locator("#token")).to_be_focused()
+            expect(page.locator("#confirm")).to_be_hidden()
+            self.assertEqual(self.calls, [])
+
+    def test_token_setup(self):
+        for width, height in [(1440, 900), (390, 844), (320, 568)]:
+            page = self.welcome(width, height)
+            setup = page.get_by_role("button", name="Sign up or get an Apify token")
+            steps = page.locator("#steps")
+            expect(steps).to_be_hidden()
+            setup.press("Enter")
+            expect(setup).to_have_attribute("aria-expanded", "true")
+            expect(steps).to_be_visible()
+            self.assertLessEqual(page.locator("main").evaluate("el => el.scrollWidth"), width)
+            page.locator("#city").select_option(label="Madrid")
+            expect(steps).to_contain_text("automatic/fotocasa-es-scraper")
+            page.locator("#portal").select_option(label="Idealista")
+            expect(steps).to_contain_text("automatic/idealista-scraper")
+            page.get_by_role("button", name="Back to token field").click()
+            expect(setup).to_have_attribute("aria-expanded", "false")
+            expect(page.locator("#token")).to_be_focused()
+            expect(page.locator("#token")).to_have_value("")
+            expect(page.locator("#token")).to_be_in_viewport()
+            self.assertEqual(page.evaluate("localStorage.length + sessionStorage.length"), 0)
+            self.assertFalse(page.evaluate("performance.getEntriesByType('resource').some(e => e.name.endsWith('/demo.json'))"))
+            self.assertEqual(self.calls, [])
+
+    def test_signup_links_and_optional_demo(self):
+        page = self.welcome(390, 844)
+        page.locator("#setup").click()
+        steps = page.locator("#steps")
+        expect(steps.locator("li").first).to_contain_text("Affiliate link. We may earn a commission.")
+        for name, url in [
+            ("Sign up for Apify", "https://apify.com/sign-up?fpr=automatic&fp_sid=open-lens"),
+            ("Apify Console", "https://console.apify.com/settings/integrations"),
+            ("Limit token permissions", "https://docs.apify.com/account/api-tokens/limited-permissions"),
+        ]:
+            link = steps.get_by_role("link", name=name)
+            expect(link).to_have_attribute("href", url)
+            expect(link).to_have_attribute("target", "_blank")
+            self.assertTrue({"noopener", "noreferrer"} <= set(link.get_attribute("rel").split()))
+        page.locator("#demo").click()
+        expect(page.locator("#mode")).to_have_text("Demo mode")
+        page.set_viewport_size({"width": 1280, "height": 720})
+        expect(steps).to_be_hidden()
+        page.locator("#setup").click()
+        expect(page.locator("#list")).to_be_visible()
+        page.locator(".record").first.scroll_into_view_if_needed()
+        expect(page.locator(".record").first).to_be_in_viewport()
+        self.assertEqual(self.calls, [])
+
+    def open(self, width=1440, height=900):
+        page = self.welcome(width, height)
+        page.locator("#demo").click()
         expect(page.locator(".record")).to_have_count(40)
         expect(page.locator(".pin")).to_have_count(38)
         page.evaluate("document.fonts.ready")
@@ -158,12 +236,13 @@ class Explorer(unittest.TestCase):
         p.locator(".leaflet-popup-close-button").click()
         p.locator("#price summary").click()
         p.locator("#maxPrice").fill("100000")
-        expect(p.locator(".record")).to_have_count(6)
+        expect(p.locator(".record")).to_have_count(5)
         with p.expect_download() as download:
             p.locator("#download").click()
         data = download.value.path().read_text(encoding="utf-8-sig")
-        self.assertEqual(len(data.splitlines()), 7)
-        self.assertNotIn("228000", data)
+        self.assertEqual(len(data.splitlines()), 6)
+        self.assertNotIn("136000", data)
+        expect(p.locator("#source")).to_contain_text("2 Dec 2026")
         p.locator("summary").nth(1).click()
         p.locator("#minSize").fill("500")
         expect(p.locator(".record")).to_have_count(0)
@@ -173,6 +252,32 @@ class Explorer(unittest.TestCase):
         p.locator("#fit").click()
         p.get_by_text("List only", exact=False).first.click()
         expect(p.locator("#unmapped")).to_be_visible()
+
+    def test_demo_pan_and_fit(self):
+        p = self.open(598, 828)
+        pin = p.locator('.pin[aria-label*="Núñez"]').filter(has_text="$550K")
+        toolbar = p.locator(".toolbar").bounding_box()
+        start = pin.bounding_box()["y"]
+        self.assertGreater(start, toolbar["y"] + toolbar["height"] + 8)
+        image = p.locator(".leaflet-image-layer")
+        width = image.bounding_box()["width"]
+        p.mouse.move(460, 230)
+        p.mouse.wheel(0, -145)
+        p.wait_for_function("""y => document.querySelector('.pin[aria-label*="Núñez"]')
+            .getBoundingClientRect().top > y + 125""", arg=start)
+        self.assertEqual(image.bounding_box()["width"], width)
+        pin.click()
+        expect(p.locator(".leaflet-popup-content")).to_contain_text("Núñez")
+        p.locator("#fit").click()
+        expect(p.locator(".leaflet-popup-content")).to_have_count(0)
+        self.assertAlmostEqual(pin.bounding_box()["y"], start, delta=2)
+        p.mouse.move(460, 230)
+        p.mouse.down()
+        p.mouse.move(460, 385, steps=10)
+        p.mouse.up()
+        self.assertGreater(pin.bounding_box()["y"], start + 120)
+        self.assertEqual(self.tiles, [])
+        self.assertEqual(self.calls, [])
 
     def test_mobile(self):
         p = self.open(390, 844)
@@ -189,7 +294,7 @@ class Explorer(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_mocked_search(self):
-        p = self.open()
+        p = self.welcome()
         p.locator("#city").select_option(label="Madrid")
         p.locator("#token").fill("dummy-input")
         p.locator("#run").click()
@@ -241,6 +346,58 @@ class Explorer(unittest.TestCase):
         expect(token).to_have_value("")
         self.assertEqual(p.evaluate("localStorage.length + sessionStorage.length"), 0)
         self.assertEqual(self.calls, [])
+
+    def test_restored_tab_cannot_resume_authorization(self):
+        p = self.welcome(390, 844)
+        restore = """for (const type of ['pagehide', 'pageshow'])
+            window.dispatchEvent(new PageTransitionEvent(type, {persisted: true}))"""
+        p.locator("#token").fill("dummy-input")
+        p.locator("#run").click()
+        p.evaluate(restore)
+        expect(p.locator("#confirm")).to_be_hidden()
+        expect(p.locator("#token")).to_have_value("")
+        self.assertEqual(self.calls, [])
+
+        p.locator("#token").fill("dummy-input")
+        p.locator("#run").click()
+        p.locator("#start").click()
+        expect(p.locator("#status")).to_contain_text("Collecting")
+        p.evaluate(restore)
+        expect(p.locator("#token")).to_have_value("")
+        expect(p.locator("#status")).to_contain_text("The run may still be active")
+        expect(p.locator("#run")).to_be_enabled()
+        self.assertEqual([r.method for r in self.calls], ["POST"])
+
+    def test_redirect_is_not_followed(self):
+        p = self.welcome()
+        self.redirect_start = True
+        requests = []
+        p.on("request", lambda request: requests.append(request.url))
+        p.locator("#token").fill("dummy-input")
+        p.locator("#run").click()
+        p.locator("#start").click()
+        expect(p.locator("#status")).to_contain_text("Check Apify Console")
+        self.assertNotIn(self.origin + "index.html", requests)
+        self.assertEqual([r.method for r in self.calls], ["POST"])
+
+    def test_completed_run_with_denied_results(self):
+        p = self.open(320, 568)
+        self.deny_results = True
+        p.locator("#openSearch").click()
+        p.locator("#city").select_option(label="Madrid")
+        p.locator("#token").fill("dummy-input")
+        p.locator("#run").click()
+        expect(p.locator("#confirm")).to_contain_text("charges separately")
+        self.assertTrue(p.locator("#confirm").evaluate("el => el.scrollWidth <= el.clientWidth"))
+        p.locator("#cap").fill("0.02")
+        p.locator("#start").click()
+        expect(p.locator("#status")).to_contain_text("Run completed.")
+        expect(p.locator("#status")).to_contain_text("A new run may cost extra.")
+        expect(p.locator("#status a")).to_have_attribute("href", "https://console.apify.com/view/runs/run1")
+        expect(p.locator("#status")).not_to_contain_text("private text")
+        expect(p.locator(".record")).to_have_count(40)
+        self.assertEqual([r.method for r in self.calls], ["POST", "GET"])
+        self.assertIn("maxTotalChargeUsd=0.02&timeout=300", self.calls[0].url)
 
     def test_blocked_storage(self):
         self.page.add_init_script("""

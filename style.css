@@ -250,13 +250,42 @@ input::placeholder {
   margin-top: 8px;
 }
 .signup {
-  font-size: 11.5px;
-  color: var(--muted);
-  margin: 8px 0 18px;
+  margin: 10px 0 18px;
+  border-radius: 9px;
+  background: var(--wash);
+  font-size: 13px;
   line-height: 1.5;
-  letter-spacing: -0.15px;
+}
+#setup {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 12px;
+  justify-content: space-between;
+  white-space: normal;
+  text-align: left;
+  color: #5432db;
+}
+#setup[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+#steps {
+  margin: 0;
+  padding: 0 14px 14px 32px;
+  overflow-wrap: anywhere;
+}
+#steps li + li {
+  margin-top: 10px;
+}
+#steps li::marker {
+  color: var(--purple);
+  font-weight: 650;
+}
+#steps p {
+  font-size: 12px;
+  color: #54596d;
 }
 .signup a {
+  white-space: nowrap;
   font-weight: 580;
 }
 .signup svg {
@@ -603,6 +632,14 @@ dialog > .dismiss {
 dialog h2 {
   margin-right: 20px;
 }
+@media (min-width: 761px) {
+  body:not(.welcome) aside:has(#setup[aria-expanded="true"]) {
+    overflow: auto;
+  }
+  #search:has(#setup[aria-expanded="true"]) + #results {
+    min-height: 240px;
+  }
+}
 @media (min-width: 761px) and (max-height: 680px) {
   aside {
     overflow: auto;
@@ -621,9 +658,6 @@ dialog h2 {
   #search,
   .record {
     padding-inline: 16px;
-  }
-  .signup {
-    font-size: 11px;
   }
   #download span {
     display: none;
@@ -819,4 +853,76 @@ dialog h2 {
   text-align: center;
   width: min(72%, 320px);
   pointer-events: none;
+}
+
+/* Before the first search, the map is a local backdrop with no results or live tiles. */
+.intro,
+.mapCredit,
+.welcome #closeSearch,
+.welcome #results,
+.welcome .canvas {
+  display: none !important;
+}
+.welcome main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: linear-gradient(#f5f6ff66, #f5f6ff66), url("buenos-aires.webp") center / cover;
+  overflow: auto;
+  padding: 32px 16px 10px;
+}
+.welcome aside {
+  width: min(100%, 448px);
+  flex: none;
+  margin: auto;
+  border-radius: 22px;
+  box-shadow: 0 14px 50px #191c3026, 0 2px 6px #191c3012;
+}
+.welcome #search {
+  display: block;
+  padding: clamp(20px, 5vw, 32px);
+  border: 0;
+}
+.welcome #search > .line:first-child,
+.welcome #search h2 {
+  margin: 0;
+}
+.welcome #search h2 {
+  font-size: clamp(22px, 6vw, 27px);
+  letter-spacing: -0.9px;
+}
+.welcome .intro {
+  display: block !important;
+  margin: 10px 0 24px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.welcome #demo {
+  margin: 14px auto -6px;
+  min-height: 36px;
+}
+.welcome .mapCredit {
+  display: block !important;
+  align-self: flex-end;
+  margin-top: 22px;
+  font-size: 10px;
+  color: #42465a;
+  text-align: center;
+  background: #ffffffed;
+  padding: 5px 8px;
+  border-radius: 6px;
+}
+.mapCredit a {
+  color: inherit;
+}
+@media (max-width: 480px) {
+  .welcome main {
+    padding-inline: 12px;
+  }
+  .welcome .field input, .welcome .field select {
+    font-size: 16px;
+  }
+  .welcome .selectors {
+    grid-template-columns: 1fr;
+  }
 }
