@@ -6,7 +6,7 @@
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js; style-src 'self'; font-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://api.apify.com/v2/; object-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js; style-src 'self'; font-src 'self'; img-src 'self' data: https://tile.openstreetmap.org https://www.argenprop.com/static-content/; connect-src 'self' https://api.apify.com/v2/; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <title>Open Lens · Property map</title>
     <link rel="icon" href="lens.svg" />
@@ -185,11 +185,21 @@
       <button aria-label="Close" class="dismiss"><i data-icon="close"></i></button>
       <div id="unmappedBody"></div>
     </dialog>
+    <dialog id="gallery" aria-labelledby="position">
+      <button aria-label="Close photos" class="dismiss"><i data-icon="close"></i></button>
+      <h2 id="position"></h2>
+      <div id="preview"></div>
+      <div class="line">
+        <button id="previous" class="text">Previous</button>
+        <a id="photoSource" target="_blank" rel="noopener noreferrer">View listing ↗</a>
+        <button id="next" class="text">Next</button>
+      </div>
+    </dialog>
     <dialog id="about">
       <button aria-label="Close" class="dismiss"><i data-icon="close"></i></button>
       <h2>How it works</h2>
       <p>
-        The free demo shows Buenos Aires asking prices from LATAM Lens on 2 Dec 2026. Pins are approximate and availability may have changed. Select a price marker or a row for details.
+        The free demo shows Buenos Aires asking prices from LATAM Lens on 2 Dec 2026. Pins are approximate and availability may have changed. Select a price marker or row, then choose View on Argenprop for the original ad and photos, if still available. Demo prices per m² use the reported interior area.
         Drag or scroll to move the map. Pinch or use + and − to zoom. Use Fit listings to bring all pins back into view. Dots mark nearby listings that overlap.
       </p>
       <p>
@@ -209,7 +219,7 @@
         Use a dedicated, limited token on a trusted copy. It goes only to api.apify.com and stays in
         memory until you reload, leave, tap × or return to the demo. Apify stores your run and dataset. Leaflet loads from
         jsDelivr with an integrity check. Live map tiles disclose the viewed area and your IP to
-        OpenStreetMap. No analytics or address lookups.
+        OpenStreetMap. Choosing Show photos on live Argenprop results requests images from Argenprop and reveals your IP to that portal. No analytics or address lookups.
       </p>
       <p>
         The sign-up link is an affiliate link. We may earn a commission and earn revenue from paid Actor

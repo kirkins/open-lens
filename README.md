@@ -1,62 +1,46 @@
 # Open Lens
 
-**Turn an Apify property search into an interactive map and a CSV.** Compare asking prices across a city, narrow the list by floor area and bedrooms, then jump back to the original ads. Fork the site to put a new portal on the map with plain JavaScript.
+**Which apartments fit your budget, and where are they?** Compare asking prices on a map, open the original ads and download a shortlist with the listing links.
 
-![Open Lens showing sale prices across Buenos Aires, with a searchable listing panel](screenshots/demo-1440.png)
+**[Try the free Buenos Aires demo →](https://kirkins.github.io/open-lens/)** · [Search with Apify](#search-with-apify) · [Cities and costs](#where-you-can-search)
 
-[See the phone layout](screenshots/demo-390.png) · [MIT license](LICENSE)
+Choose **Try demo · Buenos Aires** on the welcome screen. No account, token or installation needed.
 
-## Verify what you're running
+[![Buenos Aires apartment details with a link to the original Argenprop listing](screenshots/listing.png)](https://kirkins.github.io/open-lens/)
 
-For a first live test, use a reviewed local copy as described [below](#first-live-test). GitHub [advises against sensitive transactions on Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits). Use the hosted demo without a token.
+## Try a $100,000 budget
 
-To verify a public deployment of [Open Lens](https://kirkins.github.io/open-lens/), check the source independently. The workflow skips private repositories. The [Pages workflow](.github/workflows/pages.yml) packages [these files](site-files.txt) directly from the triggering commit on `main`. It adds only `revision.txt` containing the full commit ID. There is no bundling, templating or minification.
+1. Open **Price** and set the maximum to **100000**. That leaves five of the 40 apartments in the [December 2, 2026 sample](#data-and-licenses).
+2. Select a pin or a row. Compare bedrooms, bathrooms and asking price per square metre. Choose **View on Argenprop** to check the original ad and its photos. The pins are approximate and older ads may change or expire.
+3. Narrow the list with **Size** or **Beds**, then use the download button to save the filtered rows and links as a CSV.
 
-1. Open [GitHub deployments](https://github.com/kirkins/open-lens/deployments) independently. Find the active successful `github-pages` deployment and copy its full commit ID. It should match [revision.txt](https://kirkins.github.io/open-lens/revision.txt). A label served by the site alone proves nothing.
-2. Review that commit, including the workflow, [comparison script](verify.py), script tags and token handling. In a clean checkout of [kirkins/open-lens](https://github.com/kirkins/open-lens), run the following with Git and Python 3. Replace the placeholder with the ID from GitHub.
+On a phone, tap a price to see details and pinch to separate crowded pins. **Fit listings** brings the filtered results back into view. [See the phone layout](screenshots/demo-390.png).
 
-   ```sh
-   git switch --detach <full-commit-id>
-   python3 verify.py
-   ```
+## Search with Apify
 
-3. Look for a match to that commit. The script compares the served root, explicit `index.html` and every listed asset byte for byte with Git, rejects redirects and never needs a token. Stop on any error or mismatch. Open the exact Pages URL in a fresh browser session with caching disabled. Check the Network panel for unexpected scripts or requests.
+Want fresh listings in Buenos Aires, Lima, Madrid, Mexico City, Santiago or São Paulo? Apify runs a search on the property portal you choose. Open Lens maps the results in your browser. You can keep using the demo without signing up.
 
-There are **no analytics**. The only external script is Leaflet 1.9.4 from jsDelivr, pinned with SHA-256 Subresource Integrity (SRI). Its local fallback has the same digest. The content policy restricts external connections to the Apify API, map images to the OSM tile host and external scripts to the pinned CDN path.
+**[Create an Apify account](https://apify.com/sign-up?fpr=automatic&fp_sid=open-lens)** · [Already have an account? Open token settings](https://console.apify.com/settings/integrations)
 
-This checks the responses at verification time. A changed deployment, compromised browser or server serving different bytes to different clients can defeat a one-time comparison. For stronger assurance, run the reviewed checkout locally using the steps below.
+The sign-up link is an affiliate link. We may earn a commission. We also earn from paid use of our search tools, which Apify calls Actors.
 
-## Try it in a minute
+### What will I pay?
 
-From this directory, serve the files with any static server.
+The demo is free. A fresh search uses your Apify credit. You see an estimate and choose a maximum run charge before starting. For example, the [Madrid Fotocasa search](#where-you-can-search) was estimated at **US$0.0125 for 20 results** at the recorded Free plan rates. [Check current pricing](https://apify.com/automatic/fotocasa-es-scraper/pricing) before confirming.
 
-```sh
-python3 -m http.server 8000 --bind 127.0.0.1
-```
+**Reading the results costs extra.** Apify bills the dataset read separately from the run limit. A run can cost credit even if it returns nothing. Adjusting filters, exploring the map and exporting CSV do not start another search.
 
-Open [localhost:8000](http://127.0.0.1:8000/). The demo works without internet or an Apify account. Use HTTP because the page imports modules and fetches JSON. The directory is self-contained and uses relative paths for GitHub Pages project sites. There is no build step or backend.
+### How to run a search
 
-1. Choose **Try demo · Buenos Aires** to see a dated sample without a token. Click a price or a listing. Dots mark crowded points. Drag or scroll to pan. Pinch, use Ctrl/⌘ + scroll, or press the zoom buttons to separate overlapping properties. Choose **Fit listings** to bring the filtered pins back into view.
-2. Set a budget under **Price**, choose **Size** or **Beds**, and export the filtered rows. Mixed-currency results start with the first currency. Switch currencies in the first filter. No exchange rate is assumed.
-3. For live sales, [verify the code](#verify-what-youre-running), open **Search** on mobile, paste a [scoped Apify token](https://docs.apify.com/account/api-tokens/limited-permissions), and choose a city and portal. **Review search cost** shows the estimate before you authorize a charge. A confirmed search runs one Store Actor on your account. Changing filters is free.
+An Apify token lets Open Lens search on your account. Treat it like a password. Use a dedicated token and [verify what you’re running](#verify-what-youre-running) before entering it. We recommend a [reviewed local copy](#run-locally) for your first paid search.
 
-### Need an Apify token?
+1. Choose a city and portal. On a phone, tap **Search** to reopen the form. Open **Sign up or get an Apify token** to see the exact Actor name.
+2. In [Apify Console](https://console.apify.com/settings/integrations), choose **Create a new token**. Turn on [Limit token permissions](https://docs.apify.com/account/api-tokens/limited-permissions).
+3. Under **Resource-specific permissions**, grant **Run** only for that Actor. Under **Running Actors**, choose **Restricted access** and disable full-permission Actors. Allow access to default run storages so Open Lens can read the results. This also grants write access to those storages.
+4. Create and copy the token. Paste it into **Apify API token** in Open Lens. Choose **Review search cost**, set your limit and select **Start paid run** once.
+5. Check [your run in Apify](https://console.apify.com/actors/runs). If the search is interrupted, check its status before starting another. Clear the token in Open Lens and revoke it in Console when done.
 
-Choose your city and portal, then expand **Sign up or get an Apify token**. The guide shows the Actor for that portal. If you already have a suitable token, paste it directly.
-
-1. If you need an account, [sign up for Apify](https://apify.com/sign-up?fpr=automatic&fp_sid=open-lens). This affiliate link may earn us a commission. We also receive revenue from paid use of our Actors.
-2. In [Apify Console](https://console.apify.com/settings/integrations), open **Settings > API & Integrations** and select **Create a new token**.
-3. Turn on [Limit token permissions](https://docs.apify.com/account/api-tokens/limited-permissions). Under **Resource-specific permissions**, grant **Run** for the Actor shown in the guide. Enable **Allow this token to access default run storages** so Open Lens can read the results. This also grants write access to those storages.
-4. Select **Create** and copy the token while it’s visible. Return to the Open Lens tab, choose **Back to token field** and paste it. Review the cost before starting a paid run.
-
-### First live test
-
-1. Serve a reviewed copy on your own computer using the loopback command above. Try the demo without a key first. Choose **Madrid → Fotocasa** in Search. This preset requests up to 20 homes in [Madrid city](https://www.fotocasa.es/es/comprar/viviendas/madrid-capital/todas-las-zonas/l) without paid detail requests.
-2. Create a dedicated token as above. Grant **Run** only on `automatic/fotocasa-es-scraper`, allow access to default run storages, select [Restricted access](https://docs.apify.com/actors/running/restricted-access) under **Running Actors** and turn off permission to run full-permission Actors. Keep the token private. If permissions fail, stop and inspect the run before changing access.
-3. Confirm [current pricing](https://apify.com/automatic/fotocasa-es-scraper/pricing). At the recorded rates, $0.0005 + 20 × $0.0006 = **$0.0125**. Enter **0.02** as the USD run limit and check the confirmation before choosing **Start paid run** once. Reading results costs extra. This limit applies to one run and does not limit other uses of the token.
-4. Compare the run ID, applied limit, charge and returned rows with [Apify Console](https://console.apify.com/actors/runs). Check the listing count, EUR prices, map and CSV. An empty result or a failed download can still mean a paid run. If interrupted, check Console before any retry. Clear the token and revoke it in Console.
-
-Only mocked requests have been tested. A real run must confirm browser access to Apify, scoped permissions, cap enforcement, billing, current listings and map coverage.
+The live flow has been tested with simulated responses. Actual billing, account permissions and listing availability depend on Apify and the portal.
 
 ## Where you can search
 
@@ -88,7 +72,37 @@ Use a copy you trust. Give a dedicated token only the permissions needed to run 
 
 Open Lens keeps your token in page memory only. It never writes it to browser storage. Reload, leave, use × or choose **Return to demo** to clear the field. Close other tabs separately. If you previously saved a token in an older copy, remove it from that site’s browser storage and revoke it in Apify Console.
 
-The CDN sees a normal asset request. The demo map is local. Live tiles from OpenStreetMap reveal your IP and the viewed area. Links to ads and Apify open only when followed. A browser extension or compromised page could still read a pasted token.
+The CDN sees a normal asset request. The demo map is local. Live tiles from OpenStreetMap reveal your IP and the viewed area. Links to ads and Apify open only when followed. For live Argenprop results with supported images, **Show photos** loads previews from Argenprop, which sees your IP. The demo includes no third-party photos. A browser extension or compromised page could still read a pasted token.
+
+## Run locally
+
+Download the [Open Lens ZIP](https://github.com/kirkins/open-lens/archive/refs/heads/main.zip), extract it and review the code. In a terminal inside the extracted folder, run the following with Python 3.
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Open [localhost:8000](http://127.0.0.1:8000/) in a browser. The demo works offline. Live searches need an internet connection. No build step is required.
+
+## Verify what you're running
+
+For a first live test, use a reviewed local copy as described [above](#run-locally). GitHub [advises against sensitive transactions on Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits). The hosted Buenos Aires demo requires no token.
+
+To verify a public deployment of [Open Lens](https://kirkins.github.io/open-lens/), check the source independently. The workflow skips private repositories. The [Pages workflow](.github/workflows/pages.yml) packages [these files](site-files.txt) directly from the triggering commit on `main`. It adds only `revision.txt` containing the full commit ID. There is no bundling, templating or minification.
+
+1. Open [GitHub deployments](https://github.com/kirkins/open-lens/deployments) independently. Find the active successful `github-pages` deployment and copy its full commit ID. It should match [revision.txt](https://kirkins.github.io/open-lens/revision.txt). A label served by the site alone proves nothing.
+2. Review that commit, including the workflow, [comparison script](verify.py), script tags and token handling. In a clean checkout of [kirkins/open-lens](https://github.com/kirkins/open-lens), run the following with Git and Python 3. Replace the placeholder with the ID from GitHub.
+
+   ```sh
+   git switch --detach <full-commit-id>
+   python3 verify.py
+   ```
+
+3. Look for a match to that commit. The script compares the served root, explicit `index.html` and every listed asset byte for byte with Git, rejects redirects and never needs a token. Stop on any error or mismatch. Open the exact Pages URL in a fresh browser session with caching disabled. Check the Network panel for unexpected scripts or requests.
+
+There are **no analytics**. The only external script is Leaflet 1.9.4 from jsDelivr, pinned with SHA-256 Subresource Integrity (SRI). Its local fallback has the same digest. The page allows the Apify API, OpenStreetMap tiles, optional Argenprop listing images and the pinned script path.
+
+This checks the responses at verification time. A changed deployment, compromised browser or server serving different bytes to different clients can defeat a one-time comparison. For stronger assurance, [run the reviewed checkout locally](#run-locally).
 
 ## Add a portal
 
@@ -105,6 +119,6 @@ Include the input example, expected coverage, cost calculation and phone screens
 
 ## Data and licenses
 
-[demo.json](demo.json) contains a fixed sample of 40 apartment asking prices observed on December 2, 2026. It does not indicate current availability. The source is the [LATAM Lens Buenos Aires sale feed](https://lens.lobbykit.net/data/ar-buenos-aires/homes-sale.geojson) retrieved December 12, 2026 (SHA-256 `218381cea6c953971881715854700c940f9bc7c5ddf7c231b7f60e8f70f81b88`). We selected Argenprop USD rows with interior area and a bedroom count. In feed order, we kept the first listing in each of 38 distinct cells with a known neighborhood inside the local map, plus two city-only results. Coordinates are rounded to two decimal places. No street addresses, listing IDs, ad copy, photos, links or contact details are included. The sample illustrates the interface and does not represent the entire market.
+[demo.json](demo.json) contains a fixed sample of 40 apartment asking prices observed on December 2, 2026. It does not indicate current availability. The source is the [LATAM Lens Buenos Aires sale feed](https://lens.lobbykit.net/data/ar-buenos-aires/homes-sale.geojson) retrieved December 12, 2026 (SHA-256 `218381cea6c953971881715854700c940f9bc7c5ddf7c231b7f60e8f70f81b88`). We selected Argenprop USD rows with interior area and a bedroom count. In feed order, we kept the first listing in each of 38 distinct cells with a known neighborhood inside the local map, plus two city-only results. Coordinates are rounded to two decimal places. Each sample includes the original Argenprop URL and reported bathroom count. Listing references come from the ad URLs. Asking price per m² divides the recorded USD price by the reported interior area and rounds to the nearest dollar. One three-bedroom listing (#20933317) reports only 3 m², so its unit price is withheld. No street addresses, ad copy, photos or contact details are bundled. The sample illustrates the interface and does not represent the entire market.
 
 The [MIT license](LICENSE) covers the Open Lens software. See [third-party credits and reuse conditions](THIRD_PARTY.md) for map attribution, software and font licenses, and live results.

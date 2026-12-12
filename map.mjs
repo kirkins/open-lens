@@ -24,7 +24,7 @@ const map = L.map('map', {
 });
 map.attributionControl.setPrefix(false);
 const pins = L.layerGroup().addTo(map);
-const popup = L.popup({ autoPanPaddingTopLeft: [20, 85], autoPanPaddingBottomRight: [64, 100] });
+const popup = L.popup({ minWidth: 246, maxWidth: 246, autoPanPaddingTopLeft: [14, 78], autoPanPaddingBottomRight: [60, 96] });
 let items = [],
   center,
   selected,
@@ -107,7 +107,7 @@ export function showProperty(row, content) {
   map.closePopup();
   selected = row;
   const marker = markers.get(row);
-  if (!marker) {
+  if (!marker || map.getSize().y < 425 || map.getSize().x < 365) {
     document.getElementById('unmappedBody').replaceChildren(content);
     document.getElementById('unmapped').showModal();
     return;

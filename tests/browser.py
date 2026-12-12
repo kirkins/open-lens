@@ -57,6 +57,8 @@ class Explorer(unittest.TestCase):
         self.redirect_start = False
         self.deny_results = False
         self.tiles = []
+        self.photos = []
+        self.with_photos = False
         self.cdn_body = None
         self.local_scripts = []
         self.page = self.browser.new_page(service_workers="block")
@@ -99,6 +101,11 @@ class Explorer(unittest.TestCase):
                 if self.cdn_body is not None:
                     return route.fulfill(body=self.cdn_body, content_type="application/javascript",
                                          headers={"Access-Control-Allow-Origin": "*"})
+            elif host == "www.argenprop.com" and request.url.startswith("https://www.argenprop.com/static-content/"):
+                self.photos.append(request)
+                if request.url.endswith("/one.jpg"):
+                    return route.fulfill(body=(ROOT / "buenos-aires.webp").read_bytes(), content_type="image/webp")
+                return route.abort()
             elif host == "tile.openstreetmap.org":
                 self.tiles.append(request)
             else:
@@ -119,6 +126,13 @@ class Explorer(unittest.TestCase):
             return route.fulfill(json={"data": {"id": "run1", "status": "SUCCEEDED", "defaultDatasetId": "items1"}})
         if self.deny_results:
             return route.fulfill(status=403, json={"error": "private text"})
+        if self.with_photos:
+            return route.fulfill(json=[{
+                "price": 140000, "currency": "USD", "areaM2": 55, "address": "Example",
+                "latitude": -34.60, "longitude": -58.40, "url": "https://www.argenprop.com/sample--123",
+                "photos": ["https://www.argenprop.com/static-content/123/one.jpg",
+                           "https://www.argenprop.com/static-content/123/two.jpg"]
+            }])
         return route.fulfill(json=[
             {"price": 75000, "currency": "EUR", "areaM2": 57, "address": "<b>Madrid</b>",
              "latitude": 40.41, "longitude": -3.69, "url": "https://www.fotocasa.es/sample"},
@@ -232,7 +246,15 @@ class Explorer(unittest.TestCase):
         p = self.open()
         p.locator(".pin:not(.small)").first.click()
         expect(p.locator(".leaflet-popup-content")).to_contain_text("m²")
-        expect(p.locator(".leaflet-popup-content a")).to_have_count(0)
+        ad = "https://www.argenprop.com/departamento-en-venta-en-belgrano-2-ambientes--19556558"
+        expect(p.locator(".leaflet-popup-content a")).to_have_attribute("href", ad)
+        expect(p.locator(".leaflet-popup-content")).to_contain_text("1 bath")
+        expect(p.locator(".leaflet-popup-content")).to_contain_text("$3,579/m²")
+        expect(p.locator(".record-source").first).to_have_attribute("href", ad)
+        self.assertEqual(self.photos, [])
+        if CAPTURE:
+            p.wait_for_timeout(400)
+            p.screenshot(path=ROOT / "screenshots" / "listing.png")
         p.locator(".leaflet-popup-close-button").click()
         p.locator("#price summary").click()
         p.locator("#maxPrice").fill("100000")
@@ -242,6 +264,7 @@ class Explorer(unittest.TestCase):
         data = download.value.path().read_text(encoding="utf-8-sig")
         self.assertEqual(len(data.splitlines()), 6)
         self.assertNotIn("136000", data)
+        self.assertIn("https://www.argenprop.com/",data)
         expect(p.locator("#source")).to_contain_text("2 Dec 2026")
         p.locator("summary").nth(1).click()
         p.locator("#minSize").fill("500")
@@ -252,6 +275,41 @@ class Explorer(unittest.TestCase):
         p.locator("#fit").click()
         p.get_by_text("List only", exact=False).first.click()
         expect(p.locator("#unmapped")).to_be_visible()
+        expect(p.locator("#unmappedBody a")).to_have_attribute("href",p.locator(".record-source").nth(38).get_attribute("href"))
+
+    def test_all_demo_references(self):
+        p = self.open(320, 568)
+        for i in range(40):
+            p.locator(".record").nth(i).click()
+            link = p.locator("#unmappedBody .ad-link")
+            expect(link).to_be_in_viewport()
+            expect(link).to_have_attribute("href",p.locator(".record-source").nth(i).get_attribute("href"))
+            expect(link).to_have_attribute("target","_blank")
+            expect(link).to_have_attribute("rel","noopener noreferrer")
+            if i==27:
+                expect(p.locator("#unmappedBody")).to_contain_text("Unusual area")
+                expect(p.locator("#unmappedBody")).not_to_contain_text("/m²")
+            p.locator("#unmapped .dismiss").click()
+        self.assertEqual(self.photos, [])
+        self.assertEqual(self.calls, [])
+
+    def test_requested_photos_only(self):
+        self.with_photos = True
+        p = self.welcome()
+        p.locator("#token").fill("dummy-input")
+        p.locator("#run").click()
+        p.locator("#start").click()
+        p.locator(".record").first.click()
+        self.assertEqual(self.photos, [])
+        p.locator(".photo-link").click()
+        p.locator("#preview img").evaluate("img => img.decode()")
+        self.assertEqual(len(self.photos),1)
+        p.locator("#next").click()
+        expect(p.locator("#preview")).to_contain_text("Photo unavailable")
+        self.assertEqual(len(self.photos),2)
+        self.assertTrue(all("referer" not in photo.headers for photo in self.photos))
+        p.locator("#gallery .dismiss").click()
+        expect(p.locator(".ad-link")).to_be_visible()
 
     def test_demo_pan_and_fit(self):
         p = self.open(598, 828)
@@ -291,6 +349,7 @@ class Explorer(unittest.TestCase):
         self.assertTrue(0 < p.locator(".record").count() < 40)
         p.locator(".record").first.click()
         expect(p.locator(".leaflet-popup-content")).to_contain_text("Apartment")
+        expect(p.locator(".ad-link")).to_be_in_viewport()
         self.assertEqual(self.calls, [])
 
     def test_mocked_search(self):

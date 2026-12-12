@@ -15,6 +15,6 @@ The [OSMF tile usage policy](https://operations.osmfoundation.org/policies/tiles
 
 ## Data and services
 
-The [demo snapshot](demo.json) is a dated selection of asking prices and property facts from [LATAM Lens](https://lens.lobbykit.net/) sourced from Argenprop. See the [sampling notes](README.md#data-and-licenses). The software license grants no rights to third-party listings. Check the source’s terms before reusing data.
+The [demo snapshot](demo.json) is a dated selection of asking prices and property facts from [LATAM Lens](https://lens.lobbykit.net/) sourced from Argenprop. See the [sampling notes](README.md#data-and-licenses). The demo links back to the original Argenprop ads. Live Argenprop results can display photos on request from the portal's own image host. No listing photos are bundled. The software license grants no rights to third-party listings or images. Check the source’s terms before reusing data.
 
 Apify and portal names identify compatible services. Open Lens is independent. The Apify sign-up link is an affiliate link, and the authors may receive revenue from Actor usage.

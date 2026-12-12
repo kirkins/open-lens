@@ -9,7 +9,7 @@ const portal = city.portals[0];
 const parse = row => normalize(row, portal, city.center, 0.1);
 const rows = JSON.parse(readFileSync(new URL('../demo.json', import.meta.url))).map(parse);
 
-test('dated sample omits ad links and maps only approximate locations', () => {
+test('dated sample links each original ad and maps only approximate locations', () => {
   assert.equal(rows.length, 40);
   for (const row of rows) {
     for (const n of [row.latitude, row.longitude]) {
@@ -18,7 +18,13 @@ test('dated sample omits ad links and maps only approximate locations', () => {
   }
   assert.equal(parse({ latitude: -37, longitude: -58.42 }).latitude, null);
   assert.equal(rows.filter(row => row.latitude !== null).length, 38);
-  assert.equal(rows.filter(row => row.url).length, 0);
+  assert.equal(new Set(rows.map(row => row.url)).size, 40);
+  for (const row of rows) {
+    assert.match(row.url, /^https:\/\/www\.argenprop\.com\/departamento-en-venta-[a-z0-9-]+--\d+$/);
+    assert.ok(row.bathrooms > 0);
+    assert.deepEqual(row.photos, []);
+  }
+  assert.equal(rows[0].url, 'https://www.argenprop.com/departamento-en-venta-en-belgrano-2-ambientes--19556558');
   assert.equal(parse({ latitude: '', longitude: null }).latitude, null);
 });
 
@@ -124,4 +130,15 @@ test('send the exact reviewed limit to Apify with no cookies, referrer or redire
     assert.equal(options.referrerPolicy, 'no-referrer');
     assert.equal(options.cache, 'no-store');
   }
+});
+
+test('only recognized Argenprop listing thumbnails survive normalization', () => {
+  const url = rows[0].url;
+  const photo = 'https://www.argenprop.com/static-content/123/abc-def_u_small.jpg';
+  const photos = [photo, photo, 'https://evil.example/image.jpg', photo + '?id=1',
+    photo.replace('https:', 'http:'), photo.replace('123/', '../'), null];
+  assert.deepEqual(parse({ url, photos }).photos, [photo]);
+  assert.deepEqual(parse({ photos }).photos, []);
+  assert.deepEqual(parse({ url, photos: 'not an array' }).photos, []);
+  assert.deepEqual(normalize({ url, photos }, city.portals[1], city.center).photos, []);
 });

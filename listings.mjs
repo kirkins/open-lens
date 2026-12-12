@@ -21,6 +21,13 @@ function safeLink(value, domains) {
   return '';
 }
 
+// Only allow the portal's own static listing thumbnails. No remote lookups on selection.
+function photoURLs(photos, portal, link) {
+  if (!link || portal.slug !== 'argenprop-ar-scraper' || !Array.isArray(photos)) return [];
+  return [...new Set(photos.filter(src => typeof src === 'string' &&
+    /^https:\/\/www\.argenprop\.com\/static-content\/\d+\/[a-zA-Z0-9_-]+\.(jpe?g|webp)$/i.test(src)))].slice(0, 8);
+}
+
 export function normalize(row, portal, center, radius = 0.65) {
   const lat = number(row.latitude);
   const lon = number(row.longitude);
@@ -50,6 +57,8 @@ export function normalize(row, portal, center, radius = 0.65) {
       row.totalAreaM2 ??
       row.surface_total_m2,
   );
+  const url = safeLink(row.url, portal.domains);
+  const bathrooms = number(row.bathrooms);
   return {
     address: address || 'Address unavailable',
     price: number(row.price) > 0 ? number(row.price) : null,
@@ -59,7 +68,9 @@ export function normalize(row, portal, center, radius = 0.65) {
     rooms: number(row.rooms),
     latitude: point ? lat : null,
     longitude: point ? lon : null,
-    url: safeLink(row.url, portal.domains),
+    bathrooms: bathrooms > 0 ? bathrooms : null,
+    url,
+    photos: photoURLs(row.photos, portal, url),
   };
 }
 
@@ -81,6 +92,7 @@ export function csv(rows) {
     'currency',
     'areaM2',
     'bedrooms',
+    'bathrooms',
     'rooms',
     'latitude',
     'longitude',

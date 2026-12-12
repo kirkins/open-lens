@@ -418,12 +418,28 @@ input::placeholder {
 .meta svg:nth-child(2) {
   margin-left: 8px;
 }
-.address {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-top: 7px;
+.record-source, .property-price {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
+.listing-row { position: relative }
+.record-source {
+  position: absolute;
+  right: 24px;
+  bottom: 8px;
+  padding: 9px 0;
+  color: var(--purple);
+  font-size: 12px;
+  gap: 2px;
+  font-weight: 540;
+}
+.listing-row:has(.record-source) .address { margin-right: 116px }
+@media (max-width: 980px) { .record-source { right: 16px } }
+@media (max-width: 760px) { .record-source { bottom: 5px } }
+.record-source svg { width: 14px; height: 14px }
+.address { display: block; margin-top: 7px; overflow: hidden; text-overflow: ellipsis }
 .empty {
   padding: 24px;
   color: var(--muted);
@@ -571,30 +587,37 @@ details.active summary {
   z-index: 10000 !important;
   outline: 2px solid #ffffff99;
 }
-.leaflet-popup-content-wrapper {
-  border-radius: 13px;
+.leaflet-popup-content-wrapper { border-radius: 16px }
+.leaflet-popup-content { font: 13px/1.4 Inter, Arial, sans-serif; margin: 16px }
+.leaflet-container a.leaflet-popup-close-button { top: 5px; right: 5px }
+.property-card { color: var(--ink); overflow-wrap: anywhere; font-size: 13px }
+.source-ref { color: var(--muted); font-size: 12px; padding-right: 20px; font-weight: 550 }
+.property-price { margin: 7px 0 2px; flex-wrap: wrap; gap: 3px }
+.property-price strong { font-size: 20px; letter-spacing: -.65px }
+.property-price span { color: var(--muted); font-weight: 500; font-size: 12px }
+.property-address { font-weight: 540; margin-bottom: 9px }
+.property-card .meta { flex-wrap: wrap }
+.property-card .meta svg:not(:first-child) { margin-left: 5px }
+.property-card .ad-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--purple);
+  color: white;
+  gap: 5px;
+  margin-top: 14px;
+  padding: 10px;
+  border-radius: 9px;
+  font-weight: 620;
 }
-.leaflet-popup-content {
-  font:
-    13px/1.5 Inter,
-    Arial,
-    sans-serif;
-  margin: 18px;
-  width: 224px;
-}
-.leaflet-popup-content strong {
-  font-size: 18px;
-  color: var(--ink);
-}
-.leaflet-popup-content p {
-  margin: 5px 0;
-}
-.leaflet-popup-content a {
-  display: inline-block;
-  margin-top: 9px;
-  color: var(--purple);
-  font-weight: 600;
-}
+.property-card .ad-link:hover { background: #5036c3; text-decoration: none }
+.property-card small { display: block; margin-top: 8px; color: var(--muted); font-size: 11px; line-height: 1.4 }
+.photo-link { margin: 12px auto 0; color: var(--purple) }
+#gallery { width: min(600px,94vw); max-width: 94vw; padding: 20px }
+#preview { display: grid; place-items: center; margin: 16px 0; background: var(--wash); border-radius: 10px; min-height: 120px }
+#preview img { max-width: 100%; max-height: 55dvh; border-radius: 10px }
+#gallery .line { gap: 5px; font-size: 13px }
+
 dialog {
   max-width: min(440px, 93vw);
   max-height: 90dvh;
@@ -824,15 +847,8 @@ dialog h2 {
     grid-template-rows: 340px 230px;
   }
 }
-#unmappedBody {
-  padding-right: 22px;
-}
-#unmappedBody strong {
-  font-size: 18px;
-}
-#unmappedBody a {
-  font-weight: 600;
-}
+#unmapped { padding: 22px; width: 320px }
+#unmapped .dismiss { top: 10px; right: 10px }
 @media (min-width: 761px) and (max-width: 880px) {
   #legend b,
   summary svg:first-child {

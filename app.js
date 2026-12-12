@@ -66,6 +66,64 @@ function details(row) {
   return meta;
 }
 
+function showPhotos(row) {
+  const gallery = $('gallery');
+  let index = 0;
+  const move = step => {
+    index = (index + step + row.photos.length) % row.photos.length;
+    $('position').textContent = 'Argenprop · ' + (index + 1) + ' of ' + row.photos.length;
+    const image = element('img');
+    image.referrerPolicy = 'no-referrer';
+    image.alt = row.address + ' · Photo ' + (index + 1);
+    image.onerror = () => image.replaceWith(element('p', 'Photo unavailable. Open the original listing to check.'));
+    $('preview').replaceChildren(image);
+    image.src = row.photos[index];
+  };
+  $('previous').hidden = $('next').hidden = row.photos.length < 2;
+  $('previous').onclick = () => move(-1);
+  $('next').onclick = () => move(1);
+  $('photoSource').href = row.url;
+  gallery.onclose = () => {
+    $('preview').replaceChildren();
+    $('previous').onclick = $('next').onclick = null;
+    $('photoSource').removeAttribute('href');
+  };
+  move(0);
+  gallery.showModal();
+}
+
+function listingCard(row) {
+  const card = element('div', '', 'property-card');
+  const ref = portal.slug === 'argenprop-ar-scraper' && row.url.match(/--(\d+)\/?(?:[?#].*)?$/);
+  card.append(element('div', portal.name + (ref ? ' · #' + ref[1] : ''), 'source-ref'));
+  const price = element('div', '', 'property-price');
+  price.append(element('strong', amount(row)));
+  // The December feed reports just 3 m² for this three-bedroom apartment.
+  const checkArea = demo && ref?.[1] === '20933317';
+  if (demo && !checkArea && row.price && row.areaM2)
+    price.append(element('span', '$' + money.format(Math.round(row.price / row.areaM2)) + '/m²'));
+  const facts = details(row);
+  if (row.bathrooms !== null) facts.append(icon('bath'), row.bathrooms + (row.bathrooms === 1 ? ' bath' : ' baths'));
+  card.append(price, element('div', row.address, 'property-address'), facts);
+  if (checkArea) card.append(element('small', 'Unusual area reported. Verify on Argenprop.'));
+  if (row.latitude === null) card.append(element('small', 'No usable map point'));
+  if (row.url) {
+    const link = element('a', 'View on ' + portal.name, 'ad-link');
+    Object.assign(link, { href: row.url, target: '_blank', rel: 'noopener noreferrer' });
+    link.append(icon('external'));
+    card.append(link);
+    if (row.photos.length) {
+      const photos = element('button', 'Show photos (' + row.photos.length + ')', 'photo-link');
+      photos.onclick = () => showPhotos(row);
+      card.append(photos);
+    }
+  } else {
+    card.append(element('small', 'No listing link supplied'));
+  }
+  if (demo) card.append(element('small', '2 Dec 2026 · Ad may have changed or expired'));
+  return card;
+}
+
 function property(row) {
   const tone = !row.price ? 'unknown' : row.price < bands[0] ? 'low' : row.price > bands[1] ? 'high' : 'mid';
   const record = element('button', '', 'record');
@@ -74,17 +132,18 @@ function property(row) {
   price.prepend(element('i', '', 'dot ' + tone));
   top.append(price, details(row));
   record.append(top, element('span', (row.latitude === null ? 'List only · ' : '') + row.address, 'address'));
-  $('list').append(record);
+  const entry = element('div', '', 'listing-row');
+  entry.append(record);
+  if (row.url) {
+    const source = element('a', portal.name, 'record-source');
+    Object.assign(source, { href: row.url, target: '_blank', rel: 'noopener noreferrer' });
+    source.setAttribute('aria-label', 'View ' + row.address + ' on ' + portal.name + ' in a new tab');
+    source.append(icon('external'));
+    entry.append(source);
+  }
+  $('list').append(entry);
   function activate() {
-    const content = element('div');
-    content.append(element('strong', amount(row)), element('p', row.address), details(row));
-    if (row.latitude === null) content.append(element('p', 'No usable map point'));
-    if (row.url) {
-      const link = element('a', 'View listing ↗');
-      Object.assign(link, { href: row.url, target: '_blank', rel: 'noopener noreferrer' });
-      content.append(link);
-    }
-    showProperty(row, content);
+    showProperty(row, listingCard(row));
     record.classList.add('selected');
     record.scrollIntoView({ block: 'nearest' });
   }
