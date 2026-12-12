@@ -1,0 +1,306 @@
+"""Run with Playwright for Python. No request leaves loopback, even in live mode."""
+from functools import partial
+from http.server import HTTPServer, SimpleHTTPRequestHandler
+from pathlib import Path
+from threading import Thread
+from urllib.parse import urlsplit
+import os
+import sys
+import unittest
+
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = Path(__file__).resolve().parents[1]
+PREFIX = "/open-lens/"
+PUBLISHED = set((ROOT / "site-files.txt").read_text().splitlines())
+LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
+CAPTURE = "--screenshots" in sys.argv
+if CAPTURE:
+    sys.argv.remove("--screenshots")
+
+
+class StaticHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        name = path.removeprefix(PREFIX) or "index.html"
+        if not path.startswith(PREFIX) or name not in PUBLISHED:
+            return self.send_error(404)
+        self.path = "/" + name
+        super().do_GET()
+
+    def log_message(self, *args):
+        pass
+
+
+class Explorer(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = HTTPServer(("127.0.0.1", 0), partial(StaticHandler, directory=ROOT))
+        Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.origin = f"http://127.0.0.1:{cls.server.server_port}{PREFIX}"
+        cls.pw = sync_playwright().start()
+        cls.browser = cls.pw.chromium.launch(
+            channel=os.getenv("PLAYWRIGHT_CHANNEL"), args=["--disable-gpu"]
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        self.errors = []
+        self.calls = []
+        self.reject = False
+        self.tiles = []
+        self.cdn_body = None
+        self.local_scripts = []
+        self.page = self.browser.new_page(service_workers="block")
+        self.page.set_default_timeout(6000)
+        self.page.on("pageerror", lambda e: self.errors.append(e.name))
+        self.page.on("console", self.check_console)
+        self.page.add_init_script("""
+          document.addEventListener('securitypolicyviolation', event => {
+            console.error('Policy violation ' + event.effectiveDirective);
+          });
+        """)
+        self.page.route("**/*", self.route)
+
+    def check_console(self, msg):
+        if "dummy-input" in msg.text:
+            self.errors.append("Credential in console")
+        if msg.text.startswith("Policy violation "):
+            self.errors.append(msg.text)
+
+    def tearDown(self):
+        self.page.close()
+        self.assertEqual(self.errors, [])
+
+    def route(self, route):
+        request = route.request
+        host = urlsplit(request.url).hostname
+        if "dummy-input" in request.url or "dummy-input" in (request.post_data or ""):
+            self.errors.append("Credential in URL or body")
+        if host != "api.apify.com":
+            if "authorization" in request.headers:
+                self.errors.append("Unexpected authorization header")
+            if request.url.startswith(self.origin):
+                name = request.url.removeprefix(self.origin) or "index.html"
+                if name not in PUBLISHED:
+                    self.errors.append("Asset absent from Pages manifest")
+                if request.resource_type == "script":
+                    self.local_scripts.append(name)
+                return route.continue_()
+            if request.url == LEAFLET:
+                if self.cdn_body is not None:
+                    return route.fulfill(body=self.cdn_body, content_type="application/javascript",
+                                         headers={"Access-Control-Allow-Origin": "*"})
+            elif host == "tile.openstreetmap.org":
+                self.tiles.append(request)
+            else:
+                self.errors.append("Unexpected external request")
+            return route.abort()
+        self.calls.append(request)
+        if request.headers.get("authorization") != "Bearer dummy-input":
+            self.errors.append("Missing authorization")
+        if self.reject:
+            return route.fulfill(status=401, json={"error": "private text"})
+        if request.method == "POST":
+            return route.fulfill(json={"data": {"id": "run1", "status": "RUNNING"}})
+        if request.url.endswith("/actor-runs/run1"):
+            return route.fulfill(json={"data": {"id": "run1", "status": "SUCCEEDED", "defaultDatasetId": "items1"}})
+        return route.fulfill(json=[
+            {"price": 75000, "currency": "EUR", "areaM2": 57, "address": "<b>Madrid</b>",
+             "latitude": 40.41, "longitude": -3.69, "url": "https://www.fotocasa.es/sample"},
+            {"price": 91000, "currency": "USD", "address": "No coordinates"},
+        ])
+
+    def open(self, width=1440, height=900):
+        page = self.page
+        page.set_viewport_size({"width": width, "height": height})
+        page.goto(self.origin)
+        expect(page.locator(".record")).to_have_count(40)
+        expect(page.locator(".pin")).to_have_count(38)
+        page.evaluate("document.fonts.ready")
+        page.locator(".leaflet-image-layer").evaluate("img => img.decode()")
+        self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(len(self.tiles), 0)
+        self.assertTrue(page.locator(".pin").evaluate_all("""
+          pins => pins.every(pin => {
+            const box = pin.getBoundingClientRect();
+            return box.left >= 0 && box.right <= innerWidth;
+          })
+        """))
+        expect(page.locator(".leaflet-control-attribution")).to_contain_text("OpenStreetMap contributors")
+        if CAPTURE and self._testMethodName in {"test_demo_filters_popup_csv", "test_mobile"}:
+            page.screenshot(path=ROOT / "screenshots" / f"demo-{width}.png")
+        return page
+
+    def test_pinned_leaflet(self):
+        self.cdn_body = (ROOT / "vendor/leaflet.js").read_bytes()
+        self.open()
+        self.assertNotIn("vendor/leaflet.js", self.local_scripts)
+
+    def test_tampered_leaflet_falls_back(self):
+        self.cdn_body = b"window.tampered = true"
+        p = self.open()
+        self.assertFalse(p.evaluate("Boolean(window.tampered)"))
+        self.assertIn("vendor/leaflet.js", self.local_scripts)
+
+    def test_demo_filters_popup_csv(self):
+        p = self.open()
+        p.locator(".pin:not(.small)").first.click()
+        expect(p.locator(".leaflet-popup-content")).to_contain_text("m²")
+        expect(p.locator(".leaflet-popup-content a")).to_have_count(0)
+        p.locator(".leaflet-popup-close-button").click()
+        p.locator("#price summary").click()
+        p.locator("#maxPrice").fill("100000")
+        expect(p.locator(".record")).to_have_count(6)
+        with p.expect_download() as download:
+            p.locator("#download").click()
+        data = download.value.path().read_text(encoding="utf-8-sig")
+        self.assertEqual(len(data.splitlines()), 7)
+        self.assertNotIn("228000", data)
+        p.locator("summary").nth(1).click()
+        p.locator("#minSize").fill("500")
+        expect(p.locator(".record")).to_have_count(0)
+        p.locator(".empty button").click()
+        expect(p.locator(".record")).to_have_count(40)
+        p.locator("#plus").click()
+        p.locator("#fit").click()
+        p.get_by_text("List only", exact=False).first.click()
+        expect(p.locator("#unmapped")).to_be_visible()
+
+    def test_mobile(self):
+        p = self.open(390, 844)
+        p.locator("#openSearch").click()
+        p.locator("#run").click()
+        expect(p.locator("#token")).to_be_focused()
+        p.locator("#closeSearch").click()
+        p.locator("summary").last.click()
+        p.locator("#minBeds").select_option("3")
+        p.keyboard.press("Escape")
+        self.assertTrue(0 < p.locator(".record").count() < 40)
+        p.locator(".record").first.click()
+        expect(p.locator(".leaflet-popup-content")).to_contain_text("Apartment")
+        self.assertEqual(self.calls, [])
+
+    def test_mocked_search(self):
+        p = self.open()
+        p.locator("#city").select_option(label="Madrid")
+        p.locator("#token").fill("dummy-input")
+        p.locator("#run").click()
+        expect(p.locator("#estimate")).to_contain_text("$0.0125")
+        expect(p.locator("#cap")).to_have_value("0.11")
+        p.locator("#cap").fill("0.0125")
+        p.get_by_text("Cancel").click()
+        self.assertEqual(self.calls, [])
+        p.locator("#run").click()
+        p.locator("#start").click()
+        expect(p.locator("#status")).to_contain_text("Collecting")
+        expect(p.locator("#mode")).to_have_text("Live results")
+        self.assertEqual([r.method for r in self.calls], ["POST", "GET", "GET"])
+        start, poll, dataset = self.calls
+        self.assertIn("automatic~fotocasa-es-scraper/runs?maxTotalChargeUsd=0.0125", start.url)
+        self.assertEqual(start.post_data_json["maxResults"], 20)
+        self.assertTrue(poll.url.endswith("/actor-runs/run1"))
+        self.assertIn("/datasets/items1/items?", dataset.url)
+        expect(p.locator(".pin")).to_have_count(1)
+        self.assertTrue(self.tiles)
+        self.assertTrue(all(r.headers.get("referer") == self.origin.removesuffix(PREFIX) + "/"
+                            for r in self.tiles))
+        expect(p.locator(".record")).to_contain_text("<b>Madrid</b>")
+        expect(p.locator(".record b")).to_have_count(0)
+        p.locator("#price summary").click()
+        p.locator("#currency").select_option("USD")
+        expect(p.locator(".pin")).to_have_count(0)
+        expect(p.locator("#noPoints")).to_be_visible()
+        expect(p.locator(".record")).to_contain_text("List only")
+        self.assertEqual(p.evaluate("localStorage.length + sessionStorage.length"), 0)
+        p.locator("#demo").click()
+        expect(p.locator(".pin")).to_have_count(38)
+        expect(p.locator("#token")).to_have_value("")
+
+    def test_token_is_memory_only(self):
+        p = self.open(390, 844)
+        p.locator("#openSearch").click()
+        token = p.locator("#token")
+        expect(p.locator("#remember")).to_have_count(0)
+        token.fill("dummy-input")
+        self.assertEqual(p.evaluate("localStorage.length + sessionStorage.length"), 0)
+        p.locator("#clear").click()
+        expect(token).to_have_value("")
+        token.fill("dummy-input")
+        p.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}))")
+        expect(token).to_have_value("")
+        token.fill("dummy-input")
+        p.reload()
+        expect(token).to_have_value("")
+        self.assertEqual(p.evaluate("localStorage.length + sessionStorage.length"), 0)
+        self.assertEqual(self.calls, [])
+
+    def test_blocked_storage(self):
+        self.page.add_init_script("""
+          for (const key of ['localStorage', 'sessionStorage']) {
+            Object.defineProperty(window, key, {get() { throw Error('dummy-input'); }});
+          }
+        """)
+        p = self.open()
+        p.locator("#token").fill("dummy-input")
+        expect(p.locator("body")).not_to_contain_text("dummy-input")
+        p.locator("#run").click()
+        expect(p.locator("#confirm")).to_be_visible()
+
+    def test_network_exception_is_private(self):
+        p = self.open()
+        p.evaluate("() => { window.fetch = async () => { throw Error('dummy-input'); }; }")
+        p.locator("#token").fill("dummy-input")
+        p.locator("#run").click()
+        p.locator("#start").click()
+        expect(p.locator("#status")).to_contain_text("Could not load results")
+        expect(p.locator("body")).not_to_contain_text("dummy-input")
+        self.assertEqual(self.calls, [])
+
+    def test_review_each_charge(self):
+        p = self.open(390, 844)
+        self.reject = True
+        p.locator("#openSearch").click()
+        p.locator("#token").fill("dummy-input")
+        p.locator("#run").click()
+        expect(p.locator("#estimate")).to_contain_text("$0.028")
+        cap = p.locator("#cap")
+        for value in ["", "-1", "0", "0.11001", "0.000001", "0.01&timeout=5"]:
+            cap.fill(value)
+            expect(p.locator("#start")).to_be_disabled()
+        self.assertEqual(self.calls, [])
+        cap.fill("0.02")
+        expect(p.locator("#capNote")).to_contain_text("Below estimate")
+        p.locator("#start").click()
+        expect(p.locator("#status")).to_contain_text("Check your Apify token")
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("maxTotalChargeUsd=0.02&", self.calls[0].url)
+        p.locator("#portal").select_option(label="ML Inmuebles")
+        p.locator("#run").click()
+        expect(p.locator("#estimate")).to_contain_text("$0.10005")
+        expect(cap).to_have_value("0.02")
+        self.assertEqual(len(self.calls), 1)
+
+    def test_auth_failure(self):
+        p = self.open()
+        self.reject = True
+        p.locator("#token").fill("dummy-input")
+        p.locator("#run").click()
+        p.locator("#start").click()
+        expect(p.locator("#status")).to_contain_text("Check your Apify token")
+        expect(p.locator("body")).not_to_contain_text("private text")
+        expect(p.locator(".record")).to_have_count(40)
+        self.assertEqual(len(self.calls), 1)
+        p.reload()
+        expect(p.locator("#token")).to_have_value("")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js; style-src 'self'; font-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://api.apify.com/v2/; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Open Lens · Property map</title>
+    <link rel="icon" href="lens.svg" />
+    <link rel="stylesheet" href="vendor/leaflet.css" />
+    <link rel="stylesheet" href="style.css" />
+    <script
+      defer
+      src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin="anonymous"
+    ></script>
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1><img src="lens.svg" width="36" height="36" alt="" />Open Lens</h1>
+      <span id="mode">Demo mode</span>
+      <button id="help" aria-label="How it works"><i data-icon="help"></i><span>How it works</span></button>
+    </header>
+    <main>
+      <aside>
+        <section id="search">
+          <div class="line">
+            <h2>Property search</h2>
+            <button class="mobile" id="closeSearch" aria-label="Close search">
+              <i data-icon="close"></i>
+            </button>
+          </div>
+          <div class="line">
+            <label for="token">Apify API token</label
+            ><a class="muted" href="https://github.com/kirkins/open-lens#verify-what-youre-running"
+              target="_blank" rel="noopener noreferrer"><i data-icon="lock"></i>Verify before use</a>
+          </div>
+          <div class="field">
+            <i data-icon="key"></i
+            ><input
+              id="token" aria-describedby="tokenNote"
+              type="password"
+              placeholder="Paste your token"
+              autocomplete="off"
+              spellcheck="false"
+              autocapitalize="off"
+            /><button hidden id="clear" aria-label="Clear token"><i data-icon="close"></i></button>
+          </div>
+          <p id="tokenNote">Open Lens keeps your token in this tab only. Reload to clear it.</p>
+          <p class="signup">
+            No account?
+            <a
+              href="https://apify.com/sign-up?fpr=automatic"
+              rel="sponsored noopener noreferrer"
+              target="_blank"
+              >Sign up free <i data-icon="external"></i
+            ></a>
+            — monthly free credit included
+          </p>
+          <div class="selectors">
+            <div>
+              <label for="city">City</label>
+              <div class="field">
+                <i data-icon="pin"></i
+                ><select id="city"></select
+                ><i data-icon="down"></i>
+              </div>
+            </div>
+            <div>
+              <label for="portal">Portal</label>
+              <div class="field">
+                <i data-icon="layers"></i
+                ><select id="portal"></select
+                ><i data-icon="down"></i>
+              </div>
+            </div>
+          </div>
+          <button class="primary" id="run"><i data-icon="search"></i><span>Run search</span></button>
+          <p id="status" role="status"></p>
+          <button class="text" id="demo" hidden>Return to demo</button>
+        </section>
+        <section id="results">
+          <div class="line">
+            <h2 id="count" aria-live="polite">Listings</h2>
+            <div class="sort">
+              <i data-icon="sort"></i
+              ><select aria-label="Sort listings" id="sort">
+                <option value="">Default</option>
+                <option value="low">Price ↑</option>
+                <option value="high">Price ↓</option>
+                <option value="large">Size ↓</option></select
+              ><i data-icon="down"></i>
+            </div>
+            <button class="primary mobile" id="openSearch"><i data-icon="search"></i>Search</button>
+          </div>
+          <p id="source"></p>
+          <div id="list"></div>
+        </section>
+      </aside>
+      <section class="canvas" aria-label="Property map">
+        <div id="map"></div>
+        <p hidden id="noPoints"></p>
+        <div class="toolbar">
+          <details id="price">
+            <summary>
+              <i data-icon="tag"></i><span id="priceLabel">Price</span><i data-icon="down"></i>
+            </summary>
+            <div class="popover">
+              <label for="currency">Currency</label
+              ><select id="currency"></select>
+              <label for="minPrice">Minimum price</label
+              ><input id="minPrice" type="number" min="0" placeholder="No minimum" />
+              <label for="maxPrice">Maximum price</label
+              ><input id="maxPrice" type="number" min="0" placeholder="No maximum" />
+              <button class="text">Reset price</button>
+            </div>
+          </details>
+          <details>
+            <summary><i data-icon="size"></i>Size<i data-icon="down"></i></summary>
+            <div class="popover">
+              <label for="minSize">Minimum area (m²)</label
+              ><input type="number" id="minSize" min="0" placeholder="Any size" />
+              <button class="text">Reset size</button>
+            </div>
+          </details>
+          <details>
+            <summary><i data-icon="bed"></i>Beds<i data-icon="down"></i></summary>
+            <div class="popover">
+              <label for="minBeds">Minimum bedrooms</label
+              ><select id="minBeds">
+                <option value="">Any</option>
+                <option value="1">1+</option>
+                <option value="2">2+</option>
+                <option value="3">3+</option>
+                <option value="4">4+</option>
+              </select>
+              <button class="text">Reset beds</button>
+            </div>
+          </details>
+          <button id="download" aria-label="Export CSV">
+            <i data-icon="download"></i><span>Export CSV</span>
+          </button>
+        </div>
+        <div class="controls">
+          <button id="fit" aria-label="Fit listings" title="Fit listings"><i data-icon="fit"></i></button>
+          <div>
+            <button id="plus" aria-label="Zoom in"><i data-icon="plus"></i></button
+            ><button id="minus" aria-label="Zoom out"><i data-icon="minus"></i></button>
+          </div>
+        </div>
+        <div id="legend"></div>
+      </section>
+    </main>
+    <dialog id="unmapped">
+      <button aria-label="Close" class="dismiss"><i data-icon="close"></i></button>
+      <div id="unmappedBody"></div>
+    </dialog>
+    <dialog id="about">
+      <button aria-label="Close" class="dismiss"><i data-icon="close"></i></button>
+      <h2>How it works</h2>
+      <p>
+        Explore fictional Buenos Aires apartments for free. Select a price marker or a row for details.
+        Zoom in to separate nearby listings. Dots mark crowded points.
+      </p>
+      <p>
+        For fresh listings, enter an Apify token, choose a city and portal, then review the cost. One
+        confirmed search starts one Actor on your account. Closing this page won’t stop it. Manage runs in
+        <a target="_blank" rel="noopener noreferrer" href="https://console.apify.com/actors/runs"
+          >Apify Console</a
+        >.
+      </p>
+      <p>
+        All searches are for sale. Filters and CSV apply locally to the selected currency. Points may be
+        approximate. Area can mean covered, usable or total space. Missing or distant points stay in the list
+        only.
+      </p>
+      <h3>Privacy</h3>
+      <p>
+        Use a dedicated, limited token on a trusted copy. It goes only to api.apify.com and stays in
+        memory until you reload, leave, tap × or return to the demo. Apify stores your run and dataset. Leaflet loads from
+        jsDelivr with an integrity check. Live map tiles disclose the viewed area and your IP to
+        OpenStreetMap. No analytics or address lookups.
+      </p>
+      <p>
+        The sign-up link is an affiliate link. We may earn a commission and earn revenue from paid Actor
+        usage.
+      </p>
+    </dialog>
+    <dialog id="confirm">
+      <button aria-label="Close" class="dismiss"><i data-icon="close"></i></button>
+      <h2>Review live search</h2>
+      <p id="review"></p>
+      <p id="estimate"></p>
+      <label for="cap">Maximum charge per run (USD)</label>
+      <div class="field">
+        <input id="cap" inputmode="decimal" autocomplete="off" aria-describedby="capNote" />
+      </div>
+      <p id="capNote" role="status"></p>
+      <p id="coverage"></p>
+      <a id="store" target="_blank" rel="noopener noreferrer">Check current Store pricing ↗</a>
+      <p>Even an empty run can cost credit. Closing this tab won’t stop a run.</p>
+      <div class="line">
+        <button class="dismiss">Cancel</button><button class="primary" id="start">Start paid run</button>
+      </div>
+    </dialog>
+  </body>
+</html>
