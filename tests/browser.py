@@ -4,6 +4,7 @@ from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from threading import Thread
 from urllib.parse import urlsplit
+import json
 import os
 import sys
 import unittest
@@ -53,6 +54,7 @@ class Explorer(unittest.TestCase):
     def setUp(self):
         self.errors = []
         self.calls = []
+        self.batch = None
         self.reject = False
         self.redirect_start = False
         self.deny_results = False
@@ -106,6 +108,9 @@ class Explorer(unittest.TestCase):
                 if request.url.endswith("/one.jpg"):
                     return route.fulfill(body=(ROOT / "buenos-aires.webp").read_bytes(), content_type="image/webp")
                 return route.abort()
+            elif host == "http2.mlstatic.com":
+                self.photos.append(request)
+                return route.fulfill(body=(ROOT / "buenos-aires.webp").read_bytes(), content_type="image/webp")
             elif host == "tile.openstreetmap.org":
                 self.tiles.append(request)
             else:
@@ -114,6 +119,13 @@ class Explorer(unittest.TestCase):
         self.calls.append(request)
         if request.headers.get("authorization") != "Bearer dummy-input":
             self.errors.append("Missing authorization")
+        if self.batch is not None:
+            if request.method == "POST":
+                index = sum(r.method == "POST" for r in self.calls) - 1
+                run = {"id": f"r{index}", "status": self.batch[index], "defaultDatasetId": f"d{index}"}
+                return route.fulfill(json={"data": run})
+            index = int(request.url.split("/datasets/d")[1].split("/")[0])
+            return route.fulfill(json=self.items[index])
         if self.reject:
             return route.fulfill(status=401, json={"error": "private text"})
         if request.method == "POST":
@@ -360,7 +372,7 @@ class Explorer(unittest.TestCase):
         expect(p.locator("#estimate")).to_contain_text("$0.0125")
         expect(p.locator("#cap")).to_have_value("0.11")
         p.locator("#cap").fill("0.0125")
-        p.get_by_text("Cancel").click()
+        p.locator("#confirm").get_by_text("Cancel").click()
         self.assertEqual(self.calls, [])
         p.locator("#run").click()
         p.locator("#start").click()
@@ -377,12 +389,14 @@ class Explorer(unittest.TestCase):
         self.assertTrue(all(r.headers.get("referer") == self.origin.removesuffix(PREFIX) + "/"
                             for r in self.tiles))
         expect(p.locator(".record")).to_contain_text("<b>Madrid</b>")
+        expect(p.locator("#currencyButtons button")).to_have_text(["EUR 1", "USD 1"])
         expect(p.locator(".record b")).to_have_count(0)
         p.locator("#price summary").click()
         p.locator("#currency").select_option("USD")
         expect(p.locator(".pin")).to_have_count(0)
         expect(p.locator("#noPoints")).to_be_visible()
         expect(p.locator(".record")).to_contain_text("List only")
+        expect(p.locator("#currencyButtons button").last).to_have_attribute("aria-pressed", "true")
         self.assertEqual(p.evaluate("localStorage.length + sessionStorage.length"), 0)
         p.locator("#demo").click()
         expect(p.locator(".pin")).to_have_count(38)
@@ -503,6 +517,302 @@ class Explorer(unittest.TestCase):
         expect(p.locator("#estimate")).to_contain_text("$0.10005")
         expect(cap).to_have_value("0.02")
         self.assertEqual(len(self.calls), 1)
+
+
+    def choose_batch(self, width=1440, height=900, extras=False):
+        p = self.welcome(width, height)
+        p.locator("#choose").click()
+        p.locator("#matrix input").nth(1).check()
+        p.locator("#matrix input").nth(2).check()
+        if extras:
+            p.locator("#place").check()
+            p.locator("#amenity").select_option("Parks")
+            p.locator("#stay").check()
+            expect(p.locator("#apply")).to_be_disabled()
+            p.locator("#arrival").fill("2099-03-14")
+            p.locator("#departure").fill("2099-03-16")
+        self.assertTrue(p.locator("#layers").evaluate("el => el.scrollWidth <= el.clientWidth"))
+        p.locator("#apply").click()
+        p.locator("#setup").click()
+        expect(p.locator("#steps")).to_contain_text("automatic/zonaprop-ar-scraper")
+        p.locator("#setup").click()
+        p.locator("#token").fill("dummy-input")
+        p.locator("#run").click()
+        self.assertEqual(self.calls, [])
+        self.assertTrue(p.locator("#confirm").evaluate("el => el.scrollWidth <= el.clientWidth"))
+        return p
+
+    def test_layers_review_map_and_privacy(self):
+        self.batch = ["SUCCEEDED"] * 5
+        base = {"currency": "USD", "neighborhood": "Palermo", "bedrooms": 2, "coveredAreaM2": 50,
+                "latitude": -34.6, "longitude": -58.4, "address": "private street"}
+        self.items = [
+            [dict(base, price=120000, id=1, expensesAmount=4000, expensesCurrency="ARS")],
+            [dict(base, price=price, id=i) for i, price in enumerate([400, 500, 750])],
+            [dict(base, price=110000, id=2, previousPrice=125000, previousCurrency="USD")],
+            [{"name": "City park", "latitude": -34.61, "longitude": -58.41, "phone": "private contact",
+              "mapsUrl": "https://www.google.com/maps/search/?api=1&query=park"}],
+            [{"name": "Entire stay", "currency": "USD", "stayCheckIn": "2099-03-14", "stayCheckOut": "2099-03-16",
+              "totalPrice": 180, "pricePerNight": 90, "latitude": -34.58, "longitude": -58.42,
+              "url": "https://www.airbnb.com/rooms/123"}],
+        ]
+        p = self.choose_batch(320, 568, True)
+        expect(p.locator("#maximum")).to_contain_text("$0.11005")
+        p.locator("#cap1").fill("0.12000")
+        expect(p.locator("#start")).to_be_disabled()
+        p.locator("#cap1").fill("0.03")
+        expect(p.locator("#maximum")).to_contain_text("$0.11205")
+        previews = p.locator("#charges pre").all_text_contents()
+        p.locator("#start").click()
+        expect(p.locator("#mode")).to_have_text("Live results")
+        self.assertEqual([r.method for r in self.calls], ["POST", "GET"] * 5)
+        for r, preview in zip(self.calls[::2], previews):
+            url, body = preview.split("\n\n")
+            self.assertEqual(url, "POST " + r.url)
+            self.assertEqual(json.loads(body), r.post_data_json)
+        expect(p.locator(".record")).to_have_count(7)
+        expect(p.locator("#currencySwitch")).to_be_hidden()
+        expect(p.locator("#source")).to_contain_text("3 map points")
+        expect(p.locator(".pin.rent")).to_have_count(3)
+        expect(p.locator(".pin.stay, .pin.place")).to_have_count(2)
+        self.assertEqual(p.evaluate("document.documentElement.scrollWidth"), 320)
+        p.locator(".record").first.click()
+        expect(p.locator("#unmapped")).to_contain_text("Gross asking yield 5.00%")
+        expect(p.locator("#unmapped")).to_contain_text("ARS 4,000")
+        p.locator("#unmapped .dismiss").click()
+        p.locator("#filter").click()
+        p.locator("#sources input").nth(1).uncheck()
+        p.locator("#visibility").get_by_text("Done").click()
+        expect(p.locator(".pin.rent")).to_have_count(0)
+        with p.expect_download() as download:
+            p.locator("#download").click()
+        data = download.value.path().read_text()
+        self.assertIn("City park", data)
+        self.assertIn("2099-03-16", data)
+        self.assertNotIn("private contact", data)
+        self.assertNotIn('"rent"', data)
+        self.assertEqual(p.evaluate("localStorage.length"), 0)
+        p.locator("#compare").click()
+        p.get_by_text("Save this snapshot").click()
+        stored = p.evaluate("JSON.stringify(localStorage)")
+        for private in ["dummy-input", "private", "2099", "Palermo", "City park", "airbnb.com"]:
+            self.assertNotIn(private, stored)
+        p.reload()
+        p.locator("#library").click()
+        p.get_by_text("Restore search").click()
+        expect(p.locator("#arrival")).to_have_value("")
+        expect(p.locator("#apply")).to_be_disabled()
+        expect(p.locator("#token")).to_have_value("")
+        self.assertEqual(len(self.calls), 10)
+        p.keyboard.press("Escape")
+        p.locator("#library").click()
+        p.locator("#clearSaved").click()
+        self.assertEqual(p.evaluate("localStorage.length"), 0)
+
+    def test_free_currency_switch_and_filtered_exports(self):
+        self.batch = ["SUCCEEDED", "SUCCEEDED"]
+        self.items = [[{"currency": "USD", "price": 100000 + i, "id": i, "bedrooms": 2}
+                       for i in range(20)],
+                      [{"currency": "USD" if i == 0 else "ARS", "price": 200000 + i,
+                        "id": i, "bedrooms": 1 if i == 1 else 2} for i in range(20)]]
+        p = self.welcome(320, 568)
+        p.locator("#choose").click()
+        p.locator("#matrix input").nth(1).check()
+        p.locator("#apply").click()
+        p.locator("#token").fill("dummy-input")
+        p.locator("#run").click()
+        p.locator("#start").click()
+        group = p.get_by_role("group", name="Housing currency · free to switch")
+        expect(group).to_be_in_viewport()
+        buttons = group.get_by_role("button")
+        expect(buttons).to_have_text(["USD 21", "ARS 19"])
+        expect(buttons.first).to_have_attribute("aria-pressed", "true")
+        expect(buttons.last).to_be_in_viewport()
+        expect(p.locator("#source")).to_contain_text("20 sale · 1 rent")
+        p.locator("#price summary").click()
+        p.locator("#maxPrice").fill("100005")
+        expect(buttons).to_have_text(["USD 6", "ARS 19"])
+        buttons.last.press("Enter")
+        expect(buttons.last).to_be_focused()
+        expect(buttons.last).to_have_attribute("aria-pressed", "true")
+        expect(p.locator("#maxPrice")).to_have_value("")
+        expect(p.locator("#currency")).to_have_value("ARS")
+        expect(p.locator("#priceLabel")).to_have_text("ARS")
+        expect(p.locator("#source")).to_contain_text("19 rent")
+        expect(p.locator(".record")).to_have_count(19)
+        with p.expect_download() as download:
+            p.locator("#download").click()
+        data = download.value.path().read_text()
+        self.assertEqual(data.count('"ARS"'), 19)
+        self.assertNotIn('"USD"', data)
+        p.locator(".toolbar details").nth(2).locator("summary").click()
+        p.locator("#minBeds").select_option("2")
+        expect(buttons).to_have_text(["USD 21", "ARS 18"])
+        p.locator("#price summary").click()
+        p.locator("#currency").select_option("USD")
+        expect(buttons.first).to_have_attribute("aria-pressed", "true")
+        expect(p.locator("#minBeds")).to_have_value("2")
+        p.locator("#filter").click()
+        p.locator("#sources input").first.uncheck()
+        expect(buttons).to_have_text(["USD 1", "ARS 18"])
+        p.locator("#visibility").get_by_text("Done").click()
+        p.locator("#compare").click()
+        p.get_by_text("Save this snapshot").click()
+        p.keyboard.press("Escape")
+        p.locator("#openSearch").click()
+        p.locator("#library").click()
+        p.get_by_text("Restore search").click()
+        p.locator("#apply").click()
+        p.locator("#run").click()
+        expect(p.locator("#confirm")).to_be_visible()
+        self.assertEqual([r.method for r in self.calls], ["POST", "GET"] * 2)
+
+    def test_history_change_requires_explicit_run_and_save(self):
+        self.batch = ["SUCCEEDED"] * 2
+        self.items = [[{"price": value + offset, "currency": "USD", "id": value}
+                       for value in [80, 100, 130]] for offset in [0, 10]]
+        p = self.welcome()
+        p.locator("#token").fill("dummy-input")
+        for index in range(2):
+            if index:
+                p.locator("#toggleSearch").click()
+            p.locator("#run").click()
+            self.assertEqual(len(self.calls), index * 2)
+            p.locator("#start").click()
+            expect(p.locator("#stop")).to_be_hidden()
+            p.locator("#compare").click()
+            if index:
+                expect(p.locator("#history")).to_contain_text("+10.0%")
+            p.get_by_text("Save this snapshot").click()
+            p.keyboard.press("Escape")
+        expect(p.locator(".record").first).to_be_in_viewport()
+        p.locator("#quickClear").click()
+        p.locator("#toggleSearch").click()
+        expect(p.locator("#token")).to_have_value("")
+        p.locator("#library").click()
+        p.get_by_text("Delete", exact=True).click()
+        self.assertEqual(p.evaluate("localStorage.length"), 0)
+
+    def test_terminal_failure_keeps_success_and_continues_once(self):
+        self.batch = ["SUCCEEDED", "FAILED", "SUCCEEDED"]
+        self.items = [[{"id": 1}], [], [{"id": 2}]]
+        p = self.choose_batch()
+        p.locator("#start").click()
+        expect(p.locator("#status")).to_contain_text("2/3 loaded")
+        expect(p.locator("#status")).to_contain_text("Actor failed")
+        expect(p.locator(".record")).to_have_count(2)
+        self.assertEqual([r.method for r in self.calls], ["POST", "GET", "POST", "POST", "GET"])
+        p.locator("#compare").click()
+        expect(p.locator("#history")).to_contain_text("Partial run")
+
+    def test_stop_prevents_poll_and_next_paid_call(self):
+        p = self.choose_batch(390, 844)
+        p.locator("#start").click()
+        expect(p.locator("#status")).to_contain_text("Collecting")
+        p.locator("#stop").click()
+        expect(p.locator("#status")).to_contain_text("Stopped checking")
+        self.assertEqual([r.method for r in self.calls], ["POST"])
+
+    def test_silent_limit_change_requires_new_review(self):
+        p = self.choose_batch()
+        expect(p.locator("#maximum")).to_contain_text("$0.077")
+        p.locator("#cap2").evaluate("el => el.value = '0.10'")
+        p.locator("#start").click()
+        expect(p.locator("#confirm")).to_be_visible()
+        expect(p.locator("#maximum")).to_contain_text("$0.156")
+        expect(p.locator("#capNote")).to_contain_text("confirm again")
+        self.assertEqual(self.calls, [])
+
+    def test_batch_auth_error_stops_immediately(self):
+        self.reject = True
+        p = self.choose_batch()
+        p.locator("#start").click()
+        expect(p.locator("#status")).to_contain_text("Check your Apify token")
+        self.assertEqual(len(self.calls), 1)
+
+    def test_ml_modes_and_private_gallery(self):
+        self.batch = ["SUCCEEDED", "SUCCEEDED"]
+        photo = "https://http2.mlstatic.com/D_NQ_NP_123456-MLA12345678901_102026-F-home.webp"
+        rows = [dict(id=i, price=100000+i, currency="USD", latitude=-34.6, longitude=-58.4,
+                     url=f"https://departamento.mercadolibre.com.ar/MLA-{i}", listingAgeDays=0,
+                     publishedAgo="Publicado hoy", nearbySummary={"Transporte": "2 estaciones"},
+                     allImages=[photo, photo+"?tracking", "https://evil.example/1.jpg"]) for i in range(3)]
+        self.items = [rows, rows]
+        p = self.welcome(320, 568)
+        p.locator("#portal").select_option(label="ML Inmuebles")
+        expect(p.locator("#mlCost")).to_contain_text("$0.06")
+        p.locator("#mlDetails").uncheck()
+        p.locator("#token").fill("dummy-input")
+        p.locator("#run").click()
+        expect(p.locator("#estimate")).to_contain_text("$0.04005")
+        expect(p.locator("#coverage")).to_contain_text("List and CSV only")
+        expect(p.locator("#cap")).to_have_value("0.04005")
+        p.locator("#start").click()
+        expect(p.locator(".record")).to_have_count(3)
+        expect(p.locator(".pin")).to_have_count(0)
+        basic = self.calls[0].post_data_json
+        self.assertFalse(basic["includeDetails"])
+        self.assertTrue(basic["includeCardExtras"])
+        self.assertNotIn("includeDetailExtras", basic)
+        p.locator("#compare").click()
+        p.get_by_text("Save this snapshot").click()
+        p.keyboard.press("Escape")
+        p.reload()
+        p.locator("#library").click()
+        expect(p.locator("#history")).to_contain_text("Basic")
+        p.get_by_text("Restore search").click()
+        expect(p.locator("#layerMLDetails")).not_to_be_checked()
+        self.assertEqual(len(self.calls), 2)
+        p.locator("#matrix input").nth(5).check()
+        expect(p.locator("#planNote")).to_contain_text("$0.0801")
+        p.locator("#layerMLDetails").check()
+        expect(p.locator("#planNote")).to_contain_text("$0.2001")
+        p.locator("#matrix input").nth(5).uncheck()
+        p.locator("#apply").click()
+        p.locator("#token").fill("dummy-input")
+        p.locator("#run").click()
+        expect(p.locator("#estimate")).to_contain_text("$0.10005")
+        p.locator("#start").click()
+        expect(p.locator(".pin")).to_have_count(3)
+        self.assertTrue(self.calls[2].post_data_json["includeDetailExtras"])
+        p.locator(".record").first.click()
+        expect(p.locator("#unmapped")).to_contain_text("Publicado hoy")
+        expect(p.locator("#unmapped")).to_contain_text("2 estaciones")
+        self.assertEqual(self.photos, [])
+        p.locator(".photo-link").click()
+        expect(p.locator("#position")).to_have_text("Mercado Libre · 1 of 1")
+        p.locator("#preview img").evaluate("img => img.decode()")
+        self.assertEqual([r.url for r in self.photos], [photo])
+        self.assertNotIn("referer", self.photos[0].headers)
+        p.keyboard.press("Escape")
+        p.keyboard.press("Escape")
+        p.locator("#compare").click()
+        expect(p.locator("#observations")).not_to_contain_text(" vs ")
+        p.get_by_text("Save this snapshot").click()
+        self.assertEqual(p.evaluate("JSON.parse(localStorage.getItem('open-lens.searches.v1')).length"), 2)
+
+    def test_mismatched_run_stops_entire_batch(self):
+        p = self.choose_batch()
+        p.route("**/actor-runs/run1", lambda route: route.fulfill(json={"data": {
+            "id": "other", "status": "SUCCEEDED", "defaultDatasetId": "otherItems"}}))
+        p.locator("#start").click()
+        expect(p.locator("#status")).to_contain_text("Run identity changed")
+        expect(p.locator("#status")).not_to_contain_text("other")
+        self.assertEqual([r.method for r in self.calls], ["POST"])
+
+    def test_ambiguous_start_never_retries_or_advances(self):
+        p = self.choose_batch()
+        attempts = []
+
+        def lost(route):
+            attempts.append(route.request.method)
+            return route.abort("failed")
+
+        p.route("**/runs?*", lost)
+        p.locator("#start").click()
+        expect(p.locator("#status")).to_contain_text("Check Apify Console")
+        self.assertEqual(attempts, ["POST"])
+        self.assertEqual(self.calls, [])
 
     def test_auth_failure(self):
         p = self.open()

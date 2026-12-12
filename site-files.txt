@@ -1,6 +1,7 @@
 index.html
 app.js
 actors.mjs
+history.mjs
 icons.mjs
 listings.mjs
 map.mjs

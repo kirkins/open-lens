@@ -6,7 +6,7 @@
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js; style-src 'self'; font-src 'self'; img-src 'self' data: https://tile.openstreetmap.org https://www.argenprop.com/static-content/; connect-src 'self' https://api.apify.com/v2/; object-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js; style-src 'self'; font-src 'self'; img-src 'self' data: https://tile.openstreetmap.org https://www.argenprop.com/static-content/ https://http2.mlstatic.com; connect-src 'self' https://api.apify.com/v2/; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <title>Open Lens · Property map</title>
     <link rel="icon" href="lens.svg" />
@@ -30,12 +30,13 @@
       <aside>
         <section id="search">
           <div class="line">
-            <h2 id="searchTitle">Map properties for sale</h2>
+            <h2 id="searchTitle">Compare homes on a map</h2>
+            <button class="text" id="toggleSearch" aria-expanded="true" hidden>Hide form</button>
             <button class="mobile" id="closeSearch" aria-label="Close search">
               <i data-icon="close"></i>
             </button>
           </div>
-          <p class="intro">Choose a city and a property portal to compare listings on a map. You’ll review the cost before spending any Apify credits.</p>
+          <p class="intro">Start with homes for sale or add rentals, places and short stays. You’ll review the cost before spending any Apify credits.</p>
           <div class="line">
             <label for="token">Apify API token</label
             ><a class="muted" href="https://github.com/kirkins/open-lens#verify-what-youre-running"
@@ -92,7 +93,7 @@
               </div>
             </div>
             <div>
-              <label for="portal">Portal</label>
+              <label for="portal">Sale preset</label>
               <div class="field">
                 <i data-icon="layers"></i
                 ><select id="portal"></select
@@ -100,8 +101,19 @@
               </div>
             </div>
           </div>
+          <div class="line actions">
+            <button class="text" id="choose">+ Sources &amp; layers</button>
+            <button class="text" id="library">Saved searches</button>
+          </div>
+          <p class="hint" id="selection"></p>
+          <div id="mlOption" hidden>
+            <label class="choice"><input type="checkbox" id="mlDetails" autocomplete="off" /> Paid Mercado Libre details</label>
+            <p class="hint" id="mlCost"></p>
+          </div>
           <button class="primary" id="run"><i data-icon="search"></i><span>Review search cost</span></button>
+          <button id="stop" class="text" hidden>Stop queue &amp; polling</button>
           <p id="status" role="status"></p>
+          <button class="text" id="quickClear" hidden>Clear token</button>
           <button class="text" id="demo">Try demo · Buenos Aires</button>
         </section>
         <section id="results">
@@ -119,6 +131,14 @@
             <button class="primary mobile" id="openSearch"><i data-icon="search"></i>Search</button>
           </div>
           <p id="source"></p>
+          <div id="currencySwitch" role="group" aria-label="Housing currency · free to switch" hidden>
+            <span>Free to switch</span>
+            <div id="currencyButtons"></div>
+          </div>
+          <div class="line actions" hidden id="tools">
+            <button class="text" id="filter">Layers &amp; sources</button>
+            <button class="text" id="compare">Compare &amp; save</button>
+          </div>
           <div id="list"></div>
         </section>
       </aside>
@@ -203,14 +223,14 @@
         Drag or scroll to move the map. Pinch or use + and − to zoom. Use Fit listings to bring all pins back into view. Dots mark nearby listings that overlap.
       </p>
       <p>
-        For fresh listings, enter an Apify token, choose a city and portal, then review the cost. One
-        confirmed search starts one Actor on your account. Closing this page won’t stop it. Manage runs in
+        For fresh listings, enter an Apify token, choose a city and sources, then review the cost. Each
+        selected layer starts a separate run. Stop prevents further calls. Closing this page or stopping the queue won’t cancel a started run. Manage runs in
         <a target="_blank" rel="noopener noreferrer" href="https://console.apify.com/actors/runs"
           >Apify Console</a
         >.
       </p>
       <p>
-        All searches are for sale. Filters and CSV apply locally to the selected currency. Points may be
+        Sale and rent use separate labels. Housing filters use one currency at a time. Places and short stays are separate overlays. CSV exports the visible rows. Points may be
         approximate. Area can mean covered, usable or total space. Missing or distant points stay in the list
         only.
       </p>
@@ -219,27 +239,63 @@
         Use a dedicated, limited token on a trusted copy. It goes only to api.apify.com and stays in
         memory until you reload, leave, tap × or return to the demo. Apify stores your run and dataset. Leaflet loads from
         jsDelivr with an integrity check. Live map tiles disclose the viewed area and your IP to
-        OpenStreetMap. Choosing Show photos on live Argenprop results requests images from Argenprop and reveals your IP to that portal. No analytics or address lookups.
+        OpenStreetMap. Choosing Show photos requests images from Argenprop or Mercado Libre (http2.mlstatic.com), revealing your IP to the image host. Saved searches are optional and local to this browser. No analytics or address lookups.
       </p>
       <p>
         The sign-up link is an affiliate link. We may earn a commission and earn revenue from paid Actor
         usage.
       </p>
     </dialog>
+    <dialog id="layers" aria-labelledby="layersTitle">
+      <button class="dismiss" aria-label="Close"><i data-icon="close"></i></button>
+      <h2 id="layersTitle">Sources &amp; layers</h2>
+      <p id="scope"></p>
+      <div class="matrix" id="matrix"></div>
+      <div id="layerMLOption" hidden>
+        <label class="choice"><input type="checkbox" id="layerMLDetails" autocomplete="off" /> Paid Mercado Libre details</label>
+        <p class="hint" id="layerMLCost"></p>
+      </div>
+      <p>Choose sales and long-term rents together for gross asking yields where enough similar ads exist.</p>
+      <h3>City context</h3>
+      <label class="choice"><input id="place" type="checkbox" /> Google Maps places</label>
+      <div class="field" id="placeOptions" hidden><select id="amenity" aria-label="Amenity"></select></div>
+      <label class="choice"><input id="stay" type="checkbox" /> Airbnb · entire stays for two</label>
+      <div id="dates" hidden>
+        <label>Check-in<input autocomplete="off" id="arrival" type="date" /></label>
+        <label>Check-out<input autocomplete="off" id="departure" type="date" /></label>
+      </div>
+      <p class="hint">Each selection runs separately. Apify receives the city and chosen search options, including any dates. Locations can be approximate.</p>
+      <p id="planNote" role="status"></p>
+      <div class="line"><button class="dismiss">Cancel</button><button class="primary" id="apply">Use selection</button></div>
+    </dialog>
+    <dialog id="visibility" aria-labelledby="visibilityTitle">
+      <button class="dismiss" aria-label="Close"><i data-icon="close"></i></button>
+      <h2 id="visibilityTitle">Layers &amp; sources</h2>
+      <p>Filter map, list and CSV. Housing filters apply to sale and rent only. Comparisons use the full search.</p>
+      <div id="sources"></div>
+      <p>Counts are ads or places. Multiple ads can describe the same home. Points can overlap.</p>
+      <div class="line"><button id="all">Show all</button><button class="primary dismiss">Done</button></div>
+    </dialog>
+    <dialog id="history" aria-labelledby="historyTitle">
+      <button class="dismiss" aria-label="Close"><i data-icon="close"></i></button>
+      <h2 id="historyTitle">Saved searches</h2>
+      <p class="hint">Only on this browser. Save the city, layers, amenity, run time and sample statistics. No tokens, travel dates or individual results. Restoring a search never starts a run.</p>
+      <div id="observations"></div>
+      <p id="historyNote" role="status"></p>
+      <button class="text" id="clearSaved">Clear all saved searches</button>
+    </dialog>
     <dialog id="confirm">
       <button aria-label="Close" class="dismiss"><i data-icon="close"></i></button>
       <h2>Review live search</h2>
       <p id="review"></p>
       <p id="estimate"></p>
-      <label for="cap">Maximum charge per run (USD)</label>
-      <div class="field">
-        <input id="cap" inputmode="decimal" autocomplete="off" aria-describedby="capNote" />
-      </div>
+      <div id="charges"></div>
+      <strong id="maximum" aria-live="polite"></strong>
       <p id="capNote" role="status"></p>
       <p id="coverage"></p>
-      <a id="store" target="_blank" rel="noopener noreferrer">Check current Store pricing ↗</a>
+      <p>Each selected search runs once in order. Apify receives the inputs above and retains run data. Datasets may include seller, business or host information omitted here. Maps and stays can include approximate points. External map tiles reveal your IP and viewed area to OpenStreetMap.</p>
       <p>Even an empty run can cost credit. Closing this tab won’t stop a run.</p>
-      <p>The cap covers the run. Apify charges separately for reading the results.</p>
+      <p>Caps cover Actor runs only. Apify charges separately for reading each dataset. The monthly $5 Free reference is not your available balance.</p>
       <div class="line">
         <button class="dismiss">Cancel</button><button class="primary" id="start">Start paid run</button>
       </div>

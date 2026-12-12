@@ -1,4 +1,4 @@
-// Fixed sale searches. Check the public default build schema and Free event rates
+// Fixed searches. Check the public default build schema and Free event rates
 // before adding a preset. Rates include all start events at default memory.
 export const LIMIT = 20;
 export const CAP = 0.11;
@@ -13,22 +13,35 @@ function preset(name, slug, domains, input, start, listing, detail = 0) {
   };
 }
 
-const mercado = (country, province, domain, city = '') =>
+export const ML = 'ml-inmuebles-scraper';
+const mercado = (country, province, domain, city = '', details = true) =>
   preset(
     'ML Inmuebles',
     'ml-inmuebles',
     domain,
-    { country, province, city, operation: 'venta', propertyType: 'departamentos', includeDetails: true },
+    { country, province, city, operation: 'venta', propertyType: 'departamentos', includeDetails: details,
+      includeCardExtras: true, ...(details ? { includeDetailExtras: true } : {}) },
     0.00005,
     0.002,
-    0.003,
+    details ? 0.003 : 0,
   );
+
+// Scope both ML operations together. Preserve the reviewed rental vocabulary
+// even on Chile's list-only ML preset (alquiler, not arriendo).
+export function withMLDetails(job, enabled) {
+  if (job.slug !== ML) return job;
+  const { country, province, city, operation } = job.input;
+  const preset = mercado(country, province, job.domains[0], city, enabled);
+  preset.input.operation = operation;
+  return { ...job, ...preset, listOnly: !enabled };
+}
+
 const navent = (name, slug, domain, location, start, listing) =>
   preset(name, slug, domain, { operation: 'sale', propertyType: 'departamentos', location }, start, listing);
 
 export const cities = [
   {
-    name: 'Buenos Aires',
+    name: 'Buenos Aires', country: 'Argentina', code: 'ar',
     center: [-34.6, -58.425],
     portals: [
       preset(
@@ -49,14 +62,14 @@ export const cities = [
     ],
   },
   {
-    name: 'Lima',
+    name: 'Lima', country: 'Peru', code: 'pe',
     center: [-12.12, -77.03],
     portals: [
       navent('Adondevivir · Miraflores', 'adondevivir-pe', 'adondevivir.com', 'miraflores', 0.00005, 0.0006),
     ],
   },
   {
-    name: 'Madrid',
+    name: 'Madrid', country: 'Spain', code: 'es',
     center: [40.417, -3.704],
     portals: [
       preset(
@@ -85,7 +98,7 @@ export const cities = [
     ],
   },
   {
-    name: 'Mexico City',
+    name: 'Mexico City', country: 'Mexico', code: 'mx',
     center: [19.43, -99.16],
     portals: [
       navent('Inmuebles24 · Polanco', 'inmuebles24-mx', 'inmuebles24.com', 'polanco', 0.015, 0.0015),
@@ -93,7 +106,7 @@ export const cities = [
     ],
   },
   {
-    name: 'Santiago',
+    name: 'Santiago', country: 'Chile', code: 'cl',
     center: [-33.44, -70.65],
     portals: [
       mercado('cl', 'metropolitana', 'portalinmobiliario.com', 'santiago'),
@@ -111,7 +124,7 @@ export const cities = [
     ],
   },
   {
-    name: 'São Paulo',
+    name: 'São Paulo', country: 'Brazil', code: 'br',
     center: [-23.55, -46.63],
     portals: [
       preset(
@@ -126,8 +139,60 @@ export const cities = [
   },
 ];
 
+export const labels = { sale: 'Sale', rent: 'Rent', place: 'Place', stay: 'Stay' };
+export const amenities = ['Cafés', 'Supermarkets', 'Parks', 'Pharmacies'];
+
+function rental(portal) {
+  const input = { ...portal.input };
+  if (input.listingType) input.listingType = 'rent';
+  else if (input.businessType) input.businessType = 'rent';
+  else if (portal.listOnly) input.operation = 'arriendo';
+  else input.operation = input.operation === 'venta' ? 'alquiler' : 'rental';
+  return { ...portal, input, layer: 'rent' };
+}
+
+export function validStay(checkIn, checkOut, today = new Date().toISOString().slice(0, 10)) {
+  const real = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value))
+    && new Date(value).toISOString().startsWith(value);
+  return real(checkIn) && real(checkOut) && checkIn >= today && checkOut > checkIn &&
+    Date.parse(checkOut) - Date.parse(checkIn) <= 27 * 86400000;
+}
+
+// A plan contains only fixed presets and reviewed dates. Never reuse stored payloads.
+export function catalog(city, { amenity = amenities[0], checkIn, checkOut, mlDetails = true } = {}) {
+  const location = city.name + ', ' + city.country;
+  const places = {
+    name: 'Google Maps', slug: 'google-maps-places-scraper', domains: ['www.google.com'], layer: 'place',
+    input: { searchQueries: [amenities.includes(amenity) ? amenity : amenities[0]], location,
+      countryCode: city.code, maxPlaces: LIMIT, maxPlacesPerSearch: LIMIT },
+    estimate: 0.005 + LIMIT * 0.001,
+  };
+  const stays = preset('Airbnb', 'airbnb-stays', 'airbnb.com', {
+    locationQueries: [location], checkIn, checkOut, adults: 2, mode: 'search', currency: 'USD',
+    strictLocation: true, entirePlaceOnly: true,
+  }, 0.00005, 0.0004);
+  return [
+    ...city.portals.flatMap(p => [{ ...p, layer: 'sale' }, rental(p)]),
+    places, { ...stays, layer: 'stay' },
+  ].map(p => ({ ...withMLDetails(p, mlDetails), key: p.layer + '-' + p.slug }));
+}
+
+// Add in units of one hundred-thousandth USD, including small start fees.
+export function total(values) {
+  return values.reduce((sum, n) => sum + Math.round(Number(n) * 100000), 0) / 100000;
+}
+export function runPath(portal, cap) {
+  if (!validCap(cap)) throw new SearchError('Invalid run charge limit.');
+  return 'acts/automatic~' + portal.slug + '/runs?maxTotalChargeUsd=' + Number(cap) + '&timeout=300';
+}
+
 // Only errors created here have text safe to show in the UI.
-export class SearchError extends Error {}
+export class SearchError extends Error {
+  constructor(message, canContinue = false) {
+    super(message);
+    this.canContinue = canContinue;
+  }
+}
 
 function id(value) {
   if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(value)) throw new SearchError('Invalid Apify response.');
@@ -140,7 +205,9 @@ export function validCap(value) {
 }
 
 export async function search(portal, token, cap, progress, signal) {
-  if (!validCap(cap)) throw new SearchError('Invalid run charge limit.');
+  const path = runPath(portal, cap);
+  if (portal.layer === 'stay' && !validStay(portal.input.checkIn, portal.input.checkOut))
+    throw new SearchError('Review stay dates.');
   // A cached page can resume between polls after its token field has been cleared.
   signal?.addEventListener('abort', () => { token = ''; }, { once: true });
   // Never reuse a response URL, forward credentials, or echo API error bodies.
@@ -172,8 +239,8 @@ export async function search(portal, token, cap, progress, signal) {
     }
     // A reflected credential must never reach run links, map labels or CSV.
     try {
-      return JSON.parse(await response.text(), (_, value) => {
-        if (typeof value === 'string' && value.includes(token)) throw new Error();
+      return JSON.parse(await response.text(), (key, value) => {
+        if (key.includes(token) || (typeof value === 'string' && value.includes(token))) throw new Error();
         return value;
       });
     } catch {
@@ -182,20 +249,22 @@ export async function search(portal, token, cap, progress, signal) {
   }
 
   progress('Starting search…');
-  const path = 'acts/automatic~' + portal.slug + '/runs?maxTotalChargeUsd=' + Number(cap) + '&timeout=300';
-  let { data: run } = await request(path, portal.input);
-  const runId = id(run.id);
+  let run = (await request(path, portal.input))?.data;
+  const runId = id(run?.id);
   const until = Date.now() + 360000;
   while (['READY', 'RUNNING', 'TIMING-OUT', 'ABORTING'].includes(run.status)) {
     if (Date.now() > until) throw new SearchError('Stopped waiting for Apify.');
     progress(run.status === 'READY' ? 'Queued…' : 'Collecting listings…', runId);
     await new Promise(resolve => setTimeout(resolve, 2500));
-    run = (await request('actor-runs/' + runId)).data;
+    run = (await request('actor-runs/' + runId))?.data;
+    if (run?.id !== runId) throw new SearchError('Run identity changed. Queue stopped.');
   }
+  if (typeof run.status !== 'string') throw new SearchError('Invalid Apify response.');
   if (run.status !== 'SUCCEEDED') {
     progress('Checking run…', runId);
     const failures = { FAILED: 'Actor failed.', ABORTED: 'Run aborted.', 'TIMED-OUT': 'Actor timed out.' };
-    throw new SearchError(Object.hasOwn(failures, run.status) ? failures[run.status] : 'Unexpected run status.');
+    throw new SearchError(Object.hasOwn(failures, run.status) ? failures[run.status] : 'Unexpected run status.',
+      Object.hasOwn(failures, run.status));
   }
   progress('Loading listings…', runId);
   try {
@@ -204,7 +273,7 @@ export async function search(portal, token, cap, progress, signal) {
     );
     if (!Array.isArray(items) || items.some(item => !item || typeof item !== 'object' || Array.isArray(item)))
       throw new SearchError('Missing dataset.');
-    return items;
+    return items.slice(0, LIMIT);
   } catch (error) {
     const reason = error instanceof SearchError ? error.message : 'Could not read the dataset.';
     throw new SearchError('Run completed. ' + reason + ' A new run may cost extra.');
